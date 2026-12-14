@@ -1,6 +1,6 @@
 # Open: placeholder-like player record disables main recruiting logic
 
-Reporter: Sdmart3. Status: **reported and reproduced offline; not fixed in T3**.
+Sdmart3 reported this issue against 3.0 T3. **Open in the 3.1 source review.** The position fault path remains present. Reproduction on the December build is unconfirmed.
 
 ## Report
 
