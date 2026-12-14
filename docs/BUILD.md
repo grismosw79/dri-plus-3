@@ -1,54 +1,56 @@
-# Building DRI+ 3.0
+# Building DRI+ 3.1
 
-Run commands from the repository root. Python 3 is required. Build outputs are ignored by Git. Source files retain their original bytes and line endings.
+Run the commands from the repository root. Both manager targets use Python 3 and Zig **0.13.0** to produce native Windows x64 binaries. Replace the sample Zig path with the full path to your executable. Build outputs are ignored by Git.
 
-## Native payloads
+## Football Mod Manager
 
-Use Zig **0.13.0** for the recorded native build path. The build targets Windows x64 and can be invoked from a supported Linux or Windows host:
-
-```text
-python scripts/build.py --zig /absolute/path/to/zig
-python scripts/sync_frosty_payload.py
+```sh
+python3 scripts/build_fbmm.py --zig /absolute/path/to/zig
 ```
 
-On Windows, pass the full path to `zig.exe`. The first command creates `Runtime/DRIPlus3-RM18R22.dll` and `Runtime/DRIPlus3-RM18R22.exe`, and updates `source/dll_hash.h`. The second updates payload hashes in `frosty/DRIPlus3.cs` and `frosty/BUILD.ps1`. Review these changes alongside the actual source change; the hash checks are intentional.
+The script defines `DRI_FBMM` and links the shared gameplay code with the native session host. Output is `Output/DRIPlus3-FBMM.dll`. FBMM loads this DLL via its Game DLL Loader. The managed editor SDK and Frosty assemblies are unnecessary for this target.
 
-The script also accepts `--launcher-only`. That option **requires an existing native gameplay DLL** in `Runtime/`; it cannot be the first build in a clean checkout. For a launcher-only patch to the shipped release, use the exact released native DLL and verify its hash against `CURRENT-RELEASE.md` before rebuilding the launcher. A full rebuild has not been asserted to reproduce the released payload bytes.
+For a local import test, package just this DLL with its stable folder name.
 
-## Installable managed plugin on Windows
+```sh
+python3 -c "from zipfile import ZipFile, ZIP_DEFLATED; z = ZipFile('Output/DRI-FBMM-local.zip', 'w', ZIP_DEFLATED); z.write('Output/DRIPlus3-FBMM.dll', 'DRIPlus3-FBMM/DRIPlus3-FBMM.dll'); z.close()"
+```
 
-Use the real `FrostyCore.dll` and `FrostySdk.dll` from the supported MMC/Frosty installation. `BUILD.ps1` uses the Windows .NET Framework C# compiler and checks both native payload hashes before embedding them.
+Import the intact local ZIP under **DLL mods** using a separate test setup. FBMM identifies an installation by its inner folder. A second import with the same folder can be rejected as a duplicate. Preserve the official package for rollback and label development builds distinctly before sharing.
+
+## Frosty / MMC
+
+```sh
+python3 scripts/build.py --zig /absolute/path/to/zig
+python3 scripts/sync_frosty_payload.py
+```
+
+These commands create the runtime DLL and monitor EXE in `Runtime/`. The first command updates the runtime hash in `source/dll_hash.h`. The second synchronizes both payload hashes in `frosty/DRIPlus3.cs` and `frosty/BUILD.ps1`. Use a disposable checkout for build experiments so local hash changes stay separate from the published pins. The launcher-only option requires an existing matching runtime.
+
+On Windows, supply the supported installation's FrostyCore.dll and FrostySdk.dll and use the .NET Framework compiler.
 
 ```powershell
 powershell -File frosty/BUILD.ps1 -MmcFolder 'C:\path\to\MMC' -CandidateRuntime '.\Runtime'
 ```
 
-Output: `frosty/build/DRIPlus3.dll`. This managed DLL is the plugin installed in MMC's `Plugins` directory. The native DLL in `Runtime` is a different component; do not rename it into a plugin.
+The installable managed plugin is `frosty/build/DRIPlus3.dll`. Only this file goes in Frosty's Plugins folder.
 
-For a candidate intended for testers, update its managed version/informational labels so it can be distinguished from T3. Review the expected version assertions in the managed checks too. Keep an untouched released plugin for rollback, and close the game and manager before swapping plugins.
+## Tests
 
-## Portable checks
+On Linux with GCC, Python 3 and pthreads, run the self-contained checks.
 
-On Linux with GCC and Python 3:
-
-```text
+```sh
 python3 scripts/run_portable_checks.py
 ```
 
-The runner compiles and executes the four existing top-level C checks: exact game identity acceptance/rejection, the release monitor with Win32 mocks, roster policy regression and specialist-room repair. It writes binaries and logs beneath `build/portable-checks/` and stops on failure. These checks do not launch the game or exercise real Windows injection.
+The runner builds seven C tests and runs three Python test drivers. Logs go to `build/portable-checks/`. It exits on a failed check. These tests use synthetic inputs and modeled Windows services.
 
-## Managed offline checks
+For the managed Frosty tests, build and synchronize the native Frosty payloads first. Use a .NET 8 SDK and the .NET Framework 4.6.2 reference directory containing mscorlib.dll, System.dll and System.Core.dll.
 
-With a .NET SDK supporting .NET 8 and a .NET Framework 4.6.2 reference pack, after creating both native payloads:
-
-```text
-python frosty/Tests/build_offline.py --dotnet /absolute/path/to/dotnet --references /absolute/path/to/net462/references --output build/managed-checks
+```sh
+python3 frosty/Tests/build_offline.py --dotnet /absolute/path/to/dotnet --references /path/to/net462 --output build/managed-checks
 ```
 
-The reference path must contain `mscorlib.dll`, `System.dll` and `System.Core.dll`. These checks compile against the included RC3 API stubs. They are distinct from a Windows build against real manager assemblies. **Never distribute the stub FrostyCore/FrostySdk assemblies as MMC dependencies.**
+With a newer .NET SDK that has no .NET 8 runtime, the offline test executables can run with `DOTNET_ROLL_FORWARD=Major`. The build uses RC3 API stubs. Never distribute those test assemblies.
 
-## Historical test limitations
-
-`source/r3/Tests/` and `Emergency-Tests/` include earlier test programs. Some require captured native code, original workspace layouts, save-derived JSON/GZIP fixtures, external parsers, Windows or additional toolchains. Those inputs are not included here. There is no claim that every historical test runs from a clean checkout. Reuse the relevant test logic or add a focused synthetic reproduction for the proposed fix.
-
-No new Windows/game build or live simulation was performed while preparing this repository. Use `CURRENT-RELEASE.md` and the issue-specific acceptance criteria to separate existing release evidence from new candidate validation.
+Additional historical and scenario tests under tests, source/r3/Tests and Emergency-Tests can require private save-derived fixtures, Windows or separate tooling. Those inputs are excluded. See [validation](PREPARATION-CHECKS.md) for the exact coverage.

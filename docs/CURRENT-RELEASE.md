@@ -1,38 +1,43 @@
-# Current release baseline
+# DRI+ 3.1 release record
 
-Prepared November 20, 2026 from `DRI-Plus-3.0-Nov19-2026-T3-Release.zip`.
+College Football 27, December 10, 2026 title update. Both Windows x64 packages use the same DRI+ 3.1 recruiting, portal, roster, coaching and player development policies. The regular December 10 mod provides the FTCs and is required separately.
 
-- Source baseline: R22 TU1117 T3.
-- Managed version: `3.0.22.3`.
-- Informational version: `3.0.22.3-r22-tu1117-t3-steam-test`.
-- Display label: `3.0 R22 TU1117 T3 Steam Test` (retained when promoted).
-- Native gameplay payload: unchanged from T2.
-- Source issue `portal_staff28_position`: open; no fix included.
+## Football Mod Manager 3.1.0.4
 
-## SHA-256 provenance
+The public filename is `DRI-3.1-FBMM-Dec10-2026.zip`. Its contents match the tested FBMM T1 ZIP byte for byte. The package contains only `DRIPlus3-FBMM/DRIPlus3-FBMM.dll`. The native Game DLL starts DRI within the game. It uses the FBMM Game DLL Loader and has no Frosty plugin dependency.
 
-| Artifact | SHA-256 |
+1. Close CFB27 and Frosty. Update FBMM and select CFB27.
+2. Enable the regular DRI+ 3.1 mod in the mod list. For a manual DLL install, choose **Install DLL mods** and select the unopened ZIP. For a Community install, look for the package directly under **DLL mods**.
+3. Enable one copy of **DRIPlus3-FBMM**. Existing T1 users can keep their current copy.
+4. Launch through FBMM. Wait for `DRI+ 3.1 | Ready | FBMM T1` before loading a copy of your prepared dynasty.
+
+## Frosty / MMC 3.1.0.3
+
+Use the December T2 package with `Plugins/DRIPlus3.dll`. This managed plugin prepares the native runtime and monitor. Keep a single DRI plugin installed and launch through Frosty. Close the game completely before changing managers.
+
+Both builds use `%LOCALAPPDATA%\DRIPlus\CFB27\Runtime` for logs and the HC-Hire, HS-Plan, EPS1 and Portal caches. Keep those folders when switching managers.
+
+## Release file checksums
+
+| File | SHA-256 |
 | --- | --- |
-| Complete November 19 release ZIP | `2a034fbb52c1a11b5664e0868878e287e2dd7adf01b26da1ed9f8854e000f39d` |
-| Nested T3 source ZIP | `71798fda7b36d6d7c1f758e9efb50f60db4713917767f17fdd421a959590ca97` |
-| Installable `Plugins/DRIPlus3.dll` | `e0ef288b7afeef76fe6cb9593b3d6bd4ff3637238ba5a371bae2f5a0de177aeb` |
-| Native `DRIPlus3-RM18R22.dll` | `d3899e8cd372ca73ce53adcc6e6a8919c06d3082e91174f51284c8775ffebfce` |
-| Native `DRIPlus3-RM18R22.exe` | `a4cff9e12840b44d0833aca7645e8ab0fd0a9d604a4f2087ff5ab1fc45664144` |
-| Matching November 17 `.fbmod` | `6b80d67ea249a4fd41ad8194e5b6a2e85f2fa1945b14c5c5e6ca5f632860fbd2` |
+| FBMM release ZIP | 51ca75e82671f9a661deed00a1c5e179623e6d1eb737feda22ba8bd722cc2ac1 |
+| FBMM native DLL | 9bc580cced140b9e1e5901d97a322508ea9fac74e0780603eaa438de37cb6c88 |
+| Frosty T2 managed plugin | 50ea48f95912b415e71306151ed3021569384ea208d830c2cf8c20e13b7f4013 |
+| Frosty T2 runtime DLL | 2eb8c637c0f63946930b2d03ad521200f69acff3af350da3e91c4144f3711c59 |
+| Frosty T2 monitor EXE | 04312c690947a9b2a14136b0ec5a658c8cd21149fe8e24177238b020dbc05df0 |
 
-## Accepted game executable hashes
+## Supported December executable hashes
 
-```text
-3bc0317b57735ae9615051ea00c8840b0bcf895fdcfc7e8738c6565423f764c0
-ed6b60934e818e291fd6802988f6dd64353f533d2410a2e03d95b2beeb5bc471
-```
+| Capture | SHA-256 |
+| --- | --- |
+| EA | 90ccbc56dc1b491d977e70bcb056fe508be943458fa0ef79315a32eb85a4c8cf |
+| Steam | 4775ba59bf6990e882b971082baa837a0aa3850717d9c40648e357bddd7705bd |
 
-The second fingerprint was added in T3. There is no wildcard acceptance. Do not infer the storefront solely from the executable's directory name.
+The runtime also checks the expected game layout. An executable identity match alone cannot establish compatibility with another mod or game update.
 
-## What the evidence establishes
+## Validation
 
-The existing T3 validation records report 138 identity cases, 76 mocked monitor scenarios, 28 managed startup checks and 32 compiled-plugin checks passing. The maintainer subsequently reported successful startup from both EA App and Steam users, and the complete release retained those exact T3 binaries.
+The initial FBMM install error was followed by a successful retry after a manager update. The specific version used for that retry was not recorded. The package services for 0.1.842 and 0.1.890 both passed isolated import and reload checks. Both December captures matched the 778 offline compatibility checks. Live weekly advancement, save and reload, and a separate Steam FBMM session remain unconfirmed.
 
-That user report is not a new multi-season T3 test. No new individual success receipts or full Steam native-code capture were supplied at promotion. Existing historical source README/status strings contain earlier test-stage labels and are not current qualification results.
-
-Initial repository preparation preserved all imported code bytes and ran the top-level portable checks again. A subsequent privacy pass removed one personal attribution from a code comment; all executable code remains unchanged. It does not rebuild, install or change the released DLL. See `PREPARATION-CHECKS.md` for that preparation's actual results.
+See [preparation checks](PREPARATION-CHECKS.md) and the [November 3.0 release record](https://github.com/grismosw79/dri-plus-3/blob/1514cc6e9e6aebbb32e474d322f25418cc6074e7/docs/CURRENT-RELEASE.md).
