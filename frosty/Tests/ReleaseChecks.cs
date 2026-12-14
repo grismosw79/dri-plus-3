@@ -64,7 +64,7 @@ internal static class ReleaseChecks {
         var attrs = plugin.GetCustomAttributes<Frosty.Core.Attributes.RegisterExecutionAction>().ToArray();
         var action = (Frosty.Core.ExecutionAction)Activator.CreateInstance(attrs.Single().ActionType);
         Pass(action.PreLaunchAction != null && action.PostLaunchAction != null, "shipped plugin registers one action with both Frosty callbacks");
-        Pass(plugin.GetName().Version == new Version(3,0,22,3), "automatic-launch plugin has distinct T3 Steam Test assembly version");
+        Pass(plugin.GetName().Version == new Version(3,1,0,3), "release metadata identifies 3.1 TU1210 T2");
         Pass(Type("Dialog").GetMethod("ConfirmMenu", BindingFlags.NonPublic | BindingFlags.Static) == null, "activation confirmation is absent from the shipped binary");
         var activationCalls = Calls(Type("GameHost").GetMethod("Activate", BindingFlags.Public | BindingFlags.Instance)).ToArray();
         Pass(activationCalls.Any(m=>m.DeclaringType == Type("FrostyLaunch") && m.Name == "StartSession") &&
@@ -99,22 +99,41 @@ internal static class ReleaseChecks {
         Read(output, "DRI_MONITOR_READY: all session logs are open; runtime monitoring is active.");
         Pass(!Ready(output), "monitor marker alone cannot announce READY");
         output = Instance("MonitorOutput");
-        Read(output,"RM18R22 READY: active",false); Read(output,"DRI_MONITOR_READY: active",false);
+        Read(output,"DRI+ 3.1 READY: active",false); Read(output,"DRI_MONITOR_READY: active",false);
         Pass(!Ready(output), "stderr cannot impersonate READY");
         output = Instance("MonitorOutput"); Read(output,"RM18R21 READY: active"); Read(output,"DRI_MONITOR_READY: active");
         Pass(!Ready(output), "older runtime cannot authorize R22 READY");
-        output = Instance("MonitorOutput"); Read(output,"RM18R22 READY: active");
+        output = Instance("MonitorOutput"); Read(output,"DRI+ 3.1 READY: active");
         Pass(!Ready(output), "native activation alone cannot announce READY");
         Read(output,"DRI_MONITOR_READY: all session logs are open; runtime monitoring is active.");
         Pass(Ready(output), "native R22 READY followed by release monitor marker is recognized");
-        output = Instance("MonitorOutput"); Read(output,"RM18R22 refused activation (code 5015). Do not advance.");
+        output = Instance("MonitorOutput"); Read(output,"DRI+ 3.1 refused activation (code 5015). Do not advance.");
         Pass((string)Invoke(output,"FailureCode",10) == "ACTIVATION-5015", "activation failure retains specific code instead of generic monitor exit");
         output = Instance("MonitorOutput"); Read(output, new string('x',10000));
         Pass(((string)Invoke(output,"Recent")).Length <= 4200 && (string)Invoke(output,"FailureCode",3) == "MONITOR-3", "diagnostic tail is bounded and missing-process exit has stable code");
-        string message = (string)Call("FailureReport","Message","ACTIVATION-5015",Path.Combine(dir,"a-very-long.log"),1234);
-        Pass(message.Length < 450 && message.Contains("ACTIVATION-5015") && message.Contains("COLLECT-DRI-DIAGNOSTICS.cmd") && message.Contains("last good dynasty save") && !message.Contains(dir), "short error requests collector ZIP, last good save and trigger without dumping paths or output");
+        string message = (string)Call("FailureReport","Message","ACTIVATION-5015",null);
+        Pass(message.Contains("Roster management") && message.Length < 450 && message.Contains("ACTIVATION-5015") && message.Contains("COLLECT-DRI-DIAGNOSTICS.cmd") && message.Contains("last good dynasty save") && !message.Contains(dir), "short error requests collector ZIP, last good save and trigger without dumping paths or output");
         Pass((string)Call("FailureReport","ExceptionCode","LAUNCH",new Win32Exception(225)) == "LAUNCH/WIN32-225", "Windows file-block code is retained without claiming a false positive");
 
+        foreach (var pair in new[] {
+            new[]{"Could not read or hash the game executable. No patch was installed.", "could not read CollegeFB27.exe"},
+            new[]{"Unsupported game executable. No patch was installed.", "build does not match"} })
+        {
+            output = Instance("MonitorOutput");
+            Read(output, pair[0], false);
+            Pass(!((string)Invoke(output,"Detail",6)).Contains(pair[1]),"stderr cannot supply an unverified failure detail");
+            Read(output, pair[0]); Read(output, new string('z', 6000));
+            Pass((string)Invoke(output,"FailureCode",6) == "MONITOR-6" &&
+                ((string)Invoke(output,"Detail",6)).Contains(pair[1]), "monitor 6 retains exact cause after log-tail truncation");
+        }
+        output = Instance("MonitorOutput"); Read(output,"DRI+ 3.1 refused activation (code 1015).");
+        Pass(((string)Invoke(output,"Detail",10)).Contains("Recruiting and coaching carousel"),"activation 1015 identifies its failing subsystem");
+        output = Instance("MonitorOutput"); Read(output,"Cannot open game process (Windows error 5). No bypass is attempted.");
+        Pass(((string)Invoke(output,"Detail",9)).Contains("Windows error 5"),"Windows session error retains native reason");
+        string io=(string)Call("FailureReport","ExceptionDetail","Opening the launch log",new UnauthorizedAccessException("C:\\Users\\example"));
+        Pass(io.Contains("Opening the launch log") && io.Contains("denied") && !io.Contains("example"),"file-access failures identify the operation without disclosing a user path");
+        string unknown=(string)Call("FailureReport","Message","MONITOR-99",null);
+        Pass(unknown.Contains("MONITOR-99") && unknown.Contains("monitor stopped"),"unknown failures retain stage and support code");
         int pid = 7781; DateTime since = DateTime.UtcNow.AddMinutes(-1);
         string receipt = Path.Combine(dir,"RM18R22_Receipt_20261115_230000_" + pid + ".txt");
         string good = "build=RM18R22_RELEASE\nmode=ACTIVE\ninitialize_result=0\nprocess_id="+pid+"\ncombined_dll_sha256="+Field("Payload","RuntimeHash")+"\n";
