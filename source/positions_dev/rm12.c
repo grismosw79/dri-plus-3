@@ -31,7 +31,7 @@ static int rm_chance(void*,int,Rec*,Rec*);
 static int local_read(U address,void *out,size_t n) {
     SIZE_T got=0;return address && ReadProcessMemory(GetCurrentProcess(),(void*)address,out,n,&got) && got==n;
 }
-static int code_pointer(U p) { return p>=game_base+0x1000 && p<game_base+0xa3b5000; }
+static int code_pointer(U p) { return p>=game_base+0x1000 && p<game_base+0xa3c2000; }
 static uint64_t hash_bytes(const void *p,size_t n) {
     const unsigned char *b=p;uint64_t h=UINT64_C(14695981039346656037);
     for(size_t i=0;i<n;i++)h=(h^b[i])*UINT64_C(1099511628211);return h;
@@ -85,7 +85,7 @@ static int field_context(Rec r,unsigned index,U *data,uint32_t *row,U *field) {
     if(!r || !local_read((U)r,&vt,8) || !local_read(vt+0x38,&getter,8) || !code_pointer(getter))return 0;
     type=((U(*)(Rec))getter)(r);
     if(!type || !local_read(type+0xd0,&cache,8) || !cache || !local_read(type+0xd8,&count,2) || count<=0 || index>=(unsigned)count)return 0;
-    *field=((U(*)(U,unsigned))(game_base+0x8055d60))(type,index);
+    *field=((U(*)(U,unsigned))(game_base+0x805b5c0))(type,index);
     return *field!=0xffffffffu && local_read((U)r+0x10,data,8) && *data && local_read((U)r+0x18,row,4);
 }
 static __declspec(noinline) int scalar(Rec r,unsigned index,unsigned kind,int *value) {
@@ -113,7 +113,7 @@ static __declspec(noinline) Rec array_field(Rec r,unsigned index,int *ok) {
     if(result){out=*result;*result=0;}else *ok=0;
     release(temp);release(raw);return out;
 }
-static __declspec(noinline) U array_count(Rec a) { return a?((U(*)(Rec))(game_base+0x37f4130))(a):0; }
+static __declspec(noinline) U array_count(Rec a) { return a?((U(*)(Rec))(game_base+0x37f7700))(a):0; }
 static __declspec(noinline) Rec array_at(Rec a,U index,int *ok) {
     U data,vt,fn;uint32_t row;Rec out=0;*ok=0;
     if(!a || !local_read((U)a+0x10,&data,8) || !local_read((U)a+0x18,&row,4) ||
@@ -227,7 +227,7 @@ static void rm_year(void *module,Rec *team) {
             InterlockedExchange(&prep_busy,0);FlushFileBuffers(log_file);
         } else log_line("TEAM_BUSY_DEFERRED no custom writes; native rollover still forwarded");
     } else if(scoped)capture_error("TLS context");
-    ((void(*)(void*,Rec*))(game_base+0x859c1d0))(module,team);
+    ((void(*)(void*,Rec*))(game_base+0x85a1a70))(module,team);
     TlsSetValue(tls_index,previous);
 }
 static void rm_team(void *module,Rec *team) {
@@ -235,7 +235,7 @@ static void rm_team(void *module,Rec *team) {
     int id=-1;void *previous=TlsGetValue(tls_index);
     int scoped=team && target(*team) && scalar(*team,383,2,&id);
     if(scoped && !TlsSetValue(tls_index,(void*)(intptr_t)(id+1))){capture_error("training TLS context");scoped=0;}
-    ((void(*)(void*,Rec*))(game_base+0x8315c60))(module,team);
+    ((void(*)(void*,Rec*))(game_base+0x831b520))(module,team);
     if(scoped && !capture_fault && InterlockedCompareExchange(&prep_busy,1,0)==0) {
         if(league_valid && prep_seen[id]==2 && !training_seen[id]) {
             team_snapshot("TEAM_AFTER",*team);roster_snapshot("TEAM_AFTER",*team);
@@ -270,7 +270,7 @@ __declspec(dllexport) DWORD WINAPI DriInitialize(void *unused) {
     game_base=(U)GetModuleHandleW(0);
     if(GetModuleHandleW(L"DRIRosterManagementRM07.dll")||GetModuleHandleW(L"DRIRosterManagementRM08.dll")||GetModuleHandleW(L"DRIRosterManagementRM08R1.dll")||GetModuleHandleW(L"DRIRosterManagementRM09.dll")||GetModuleHandleW(L"DRIRosterManagementRM09R1.dll")||GetModuleHandleW(L"DRIRosterManagementRM10.dll")||GetModuleHandleW(L"DRIRosterManagementRM11.dll"))return 19;
     /* Combined root installs the R3 component first. */
-    wchar_t path[32768];DWORD n=GetModuleFileNameW(self_module,path,32000);
+    wchar_t path[32768];DWORD n=DriDataFile(path,32000);
     if(!n || n>=32000)return 12;while(n && path[n-1]!=L'\\')n--;
     SYSTEMTIME t;GetSystemTime(&t);
     swprintf(path+n,32768-n,L"RM18R22_Positions_Development_%04u%02u%02u_%02u%02u%02u_%lu.jsonl",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,(unsigned long)GetCurrentProcessId());

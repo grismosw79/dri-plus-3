@@ -22,8 +22,8 @@ static int dev_type(Rec r,U *type,int *kind){
  U vt,getter,name;int16_t count;char text[64];
  if(!r||!local_read((U)r,&vt,8)||!local_read(vt+0x38,&getter,8)||!code_pointer(getter))return 0;
  *type=((U(*)(Rec))getter)(r);
- /* Class lookup 0x8054060 compares the class name at +0x18; +0xd8 is
-    the native member-cache count used by the guarded 0x8055d60 getter. */
+ /* Class lookup 0x80598c0 compares the class name at +0x18; +0xd8 is
+    the native member-cache count used by the guarded 0x805b5c0 getter. */
  if(!*type||!local_read(*type+0x18,&name,8)||!name||!local_read(*type+0xd8,&count,2))return 0;
  unsigned n=0;for(;n<sizeof(text)-1;n++){if(!local_read(name+n,text+n,1))return 0;if(!text[n])break;}text[n]=0;
  static const char *names[]={"SeasonDefensiveStats","SeasonOLineStats","SeasonOffensiveStats","SeasonOffensiveKPReturnStats","SeasonKickingStats","SeasonDefensiveKPReturnStats"};
@@ -36,7 +36,7 @@ static int dev_stat_values(Rec r,int *values,int *supported){
  const RMStatFields *sf=rm_stat_fields+(kind==5?0:kind);*supported=kind!=5;
  memset(values,0,RM18R22_STAT_COUNT*sizeof(int));
  for(unsigned j=0;j<sf->count;j++){
-  const RMField *f=sf->fields+j;U field=((U(*)(U,unsigned))(game_base+0x8055d60))(type,f->index);
+  const RMField *f=sf->fields+j;U field=((U(*)(U,unsigned))(game_base+0x805b5c0))(type,f->index);
   if(field==0xffffffffu)return 0;int value=((int(*)(U,uint32_t,U))fn)(data,row,field);
   for(unsigned k=0;k<RM18R22_STAT_COUNT;k++)if(!strcmp(f->name,annual_stat_names[k])){values[k]=value;break;}
  }
