@@ -150,7 +150,9 @@ static void alternatives_are_not_additions(void) {
  assert(selected_primaries(a,3)==1);
  for(int j=0;j<3;j++) {
   PortalChoice *p=by_id(a,3,50+j);
-  assert(p->selected && p->slot==1 && p->round==j+1 && p->plan_score==p->native_base);
+  assert(p->selected && p->slot==1 && p->round==j+1);
+  /* Each alternate is assessed against the same actual WR3 opening. */
+  assert(p->job_rank==3 && p->plan_score==dri_portal_pursuit_scale(p->native_base,dri_job_fit(&rooms[3],9,3,p->ovr)));
  }
  unchanged_scores(a,3,old);assert(!memcmp(rooms,original,sizeof(rooms)));
  /* Once an actual acquisition fills that room, the same lower alternatives
