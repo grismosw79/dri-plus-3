@@ -40,7 +40,7 @@ static int car35_preserve_pool(void *manager,void *array) {
                 c->event,(unsigned long)car35_row(rows[i]),car35_get(rows[i],12,0),car35_get(rows[i],135,2),discard,
                 discard?"unused_historyless_native_cleanup":"preserve_experience_or_protected_record");
             if(discard) {
-                ((void(*)(void*,void**))(game_base+0x08607700))(manager,&rows[i]);removed++;
+                ((void(*)(void*,void**))(game_base+0x0860cfb0))(manager,&rows[i]);removed++;
             } else retained++;
         }
         c->cleanup_done=1;

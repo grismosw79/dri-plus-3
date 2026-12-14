@@ -10,16 +10,16 @@ static void *car35_relay_pool;
 static int rm_image_relays;
 static const char *rm_padding_reason;
 static DWORD rm_padding_subject;
-enum { RM_PADDING_RVA=0xa3b4c00, RM_PADDING_BYTES=0x100,
+enum { RM_PADDING_RVA=0xa3c1a00, RM_PADDING_BYTES=0x100,
        RM_CALL_PATCHES=HOOK_COUNT+CAR35_CALL_COUNT,
        RM_MAX_PATCHES=RM_CALL_PATCHES+CAR35_CALL_COUNT };
 typedef struct { U address;unsigned size;unsigned char original[32],replacement[32]; } Car35Patch;
 static Car35Patch car35_patch_plan[RM_MAX_PATCHES];
 typedef struct { DWORD queries,free_regions,attempts,last_error;ULONGLONG start; } RelaySearch;
 /* Loader alignment slack OUTSIDE declared virtual AND raw .text content.
-   The old capture ends at a3b4c00; ctr begins a3b5000. Its intervening bytes
-   were not captured. Require all 1024 bytes zero in the actual process and
-   repeat this check under the thread freeze. Never scan for arbitrary caves,
+   The December .text ends at a3c1a00 and the next section starts at
+   a3c2000. The capture has 1536 zero bytes. The two modules reserve
+   disjoint 256 and 768 byte windows. Validate each window twice. Never scan for arbitrary caves,
    commit another allocation's reserved pages, or borrow the R3 relay pool. */
 static int validate_image_padding(void) {
     rm_padding_reason="padding_header_read";rm_padding_subject=0;
@@ -27,20 +27,20 @@ static int validate_image_padding(void) {
     if(!local_read(game_base,header,sizeof(header)))return 0;
     rm_padding_reason="padding_header_layout";
     IMAGE_DOS_HEADER *dos=(void*)header;
-    if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew!=0x188)return 0;
+    if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew!=0x190)return 0;
     IMAGE_NT_HEADERS64 *nt=(void*)(header+dos->e_lfanew);
     if(nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
-       nt->FileHeader.NumberOfSections!=17 || nt->FileHeader.SizeOfOptionalHeader!=240 ||
+       nt->FileHeader.NumberOfSections!=16 || nt->FileHeader.SizeOfOptionalHeader!=240 ||
        nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
-       nt->OptionalHeader.SectionAlignment!=0x1000 || nt->OptionalHeader.SizeOfImage!=0x12003000 ||
+       nt->OptionalHeader.SectionAlignment!=0x1000 || nt->OptionalHeader.SizeOfImage!=0x11cc7000 ||
        nt->OptionalHeader.SizeOfHeaders!=0x600 || nt->OptionalHeader.NumberOfRvaAndSizes!=16)return 0;
     IMAGE_SECTION_HEADER *sections=IMAGE_FIRST_SECTION(nt);
-    if((unsigned char*)(sections+17)>header+sizeof(header))return 0;
+    if((unsigned char*)(sections+16)>header+sizeof(header))return 0;
     rm_padding_reason="padding_text_bounds";
     if(memcmp(sections[0].Name,".text\0\0\0",8) || sections[0].VirtualAddress!=0x1000 ||
-       sections[0].Misc.VirtualSize!=0xa3b3c00 || sections[0].SizeOfRawData!=0xa3b3c00 ||
-       sections[0].Characteristics!=0x60000020 || sections[1].VirtualAddress!=0xa3b5000)return 0;
-    for(unsigned i=0;i<17;i++) {
+       sections[0].Misc.VirtualSize!=0xa3c0a00 || sections[0].SizeOfRawData!=0xa3c0a00 ||
+       sections[0].Characteristics!=0x60000020 || sections[1].VirtualAddress!=0xa3c2000)return 0;
+    for(unsigned i=0;i<16;i++) {
         rm_padding_reason="padding_section_overlap";rm_padding_subject=i;
         uint64_t start=sections[i].VirtualAddress;
         uint64_t size=sections[i].Misc.VirtualSize>sections[i].SizeOfRawData?sections[i].Misc.VirtualSize:sections[i].SizeOfRawData;

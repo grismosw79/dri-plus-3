@@ -165,7 +165,12 @@ void DriOnPortalFunding(Registers *r) {
   market29_portal_apply(pool,np,team,eval,rooms,prestige);if(faulted)return;
   rc4_compare_team=(int)tid;rc4_compare_site="FUNDING";
   dri_portal_order(pool,np,np,rooms,prestige);rc4_compare_site=0;
-  portal_commit_plan_store(pool,np,team,eval,"FUNDING");
+  portal_commit_plan_store(pool,np,team,eval,"FUNDING",rooms);
+  for(int j=0;j<np;j++)if(pool[j].selected){
+   const PortalChoice *p=&pool[j];
+   log_line("PORTAL_JOB,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d",tid,p->rid,p->pos,p->slot,p->round,
+    p->job_rank,dri_job_role_rank(&rooms[p->pos],p->ovr),p->ovr,p->job_fit,rooms[p->pos].job_team_count,p->placement);
+  }
   /* Slot and round survive the physical reorder. Move the funded candidates for
      the first empty-position seat ahead of every optional native purchase. */
   for(int i=1;i<np;i++) {

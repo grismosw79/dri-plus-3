@@ -84,6 +84,7 @@ void DriBeforeNsdCollect(Registers *r) {
  __try {
   U eval=r->r13;
   if(!eval || !*(unsigned char*)(eval+0x1a0))return;
+  if(!winner_nil_begin(eval)){portal_fault("winning_nil_begin");return;}
   int finalized=hs_finalize_published(eval);
   if(finalized>=0 && !faulted)
    log_line("NSD_PRECOLLECT,%d,EXISTING_HS_FINALIZED",finalized);

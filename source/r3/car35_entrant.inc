@@ -73,7 +73,7 @@ __attribute__((naked,used)) static void car35_talent_gate_adapter(void) {
     __asm__ volatile("mov %r13, %r9\n\tjmp car35_talent_gate_hook\n\t");
 }
 __declspec(dllexport) unsigned char car35_talent_gate_hook(void *module,int status,void **node_ref,void **coach_ref) {
-    unsigned char original=((unsigned char(*)(void*,int,void**))(game_base+0x082de9f0))(module,status,node_ref);
+    unsigned char original=((unsigned char(*)(void*,int,void**))(game_base+0x082e42b0))(module,status,node_ref);
     void *coach=coach_ref?*coach_ref:NULL,*node=node_ref?*node_ref:NULL;
     int role=car35_entrant_role(coach);
     if(!original || role<0)return original;
@@ -113,13 +113,13 @@ static void car35_auto_progress(void *module,void **coach_ref,void **team_ref,in
     LONG event=InterlockedIncrement(&car35_event_count);
     if(role>=0)log_line("CAR35_ENTRANT_PROGRESS event=%ld boundary=begin coach_row=%lu role=%d level=%d xp=%d points=%d native_limit=%d caller_rva=0x%llx",
       event,(unsigned long)car35_row(coach),role,car35_get(coach,14,2),car35_get(coach,41,2),car35_get(coach,111,2),limit,(unsigned long long)((U)__builtin_return_address(0)-game_base));
-    ((void(*)(void*,void**,void**,int))(game_base+0x082ba4f0))(module,coach_ref,team_ref,limit);
+    ((void(*)(void*,void**,void**,int))(game_base+0x082bfdb0))(module,coach_ref,team_ref,limit);
     if(role>=0)log_line("CAR35_ENTRANT_PROGRESS event=%ld boundary=end coach_row=%lu role=%d level=%d xp=%d points=%d native_limit=%d",
       event,(unsigned long)car35_row(coach),role,car35_get(coach,14,2),car35_get(coach,41,2),car35_get(coach,111,2),limit);
 }
 static unsigned char car35_talent_purchase(void *module,void **tree_ref,void **status_ref,int index,void **team_ref,void **coach_ref,unsigned char flag) {
     void *coach=coach_ref?*coach_ref:NULL;int role=car35_entrant_role(coach),before=car35_get(coach,111,2);
-    unsigned char result=((unsigned char(*)(void*,void**,void**,int,void**,void**,unsigned char))(game_base+0x082e0ab0))(module,tree_ref,status_ref,index,team_ref,coach_ref,flag);
+    unsigned char result=((unsigned char(*)(void*,void**,void**,int,void**,void**,unsigned char))(game_base+0x082e6370))(module,tree_ref,status_ref,index,team_ref,coach_ref,flag);
     if(role>=0)log_line("CAR35_ENTRANT_PURCHASE coach_row=%lu role=%d subtree_row=%lu node_index=%d native_success=%d points_before=%d points_after=%d",
       (unsigned long)car35_row(coach),role,(unsigned long)car35_row(tree_ref?*tree_ref:NULL),index,result,before,car35_get(coach,111,2));
     return result;

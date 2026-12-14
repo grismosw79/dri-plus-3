@@ -52,7 +52,7 @@ static int rc4_pair_gate(Rec recruit,Rec team,U eval,const char *site,PortalRoom
         Rec target=t36_target(team,rival);unsigned rank=0;
         int final=!strncmp(site,"SIGN_",5) || !strncmp(site,"SELECT_",7);
         int held=target && scalar(target,12,0x108)>=2 && scalar(target,12,0x108)<=4;
-        int viable=held?portal_commit_viable(rival,target,team,eval,final,&rank,optional):0;
+        int viable=held?portal_commit_viable(rival,target,team,eval,final,&rank,optional,0):0;
         /* Preserve a new paid primary while it earns its first weekly points.
            On signing day the normal winner/rank checks determine viability. */
         int fresh=held && !final && !rank && pair->week==rc4.week && !locked_out(rival,team,eval) && native_recruit_eligible(eval,team,rival);

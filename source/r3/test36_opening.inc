@@ -258,7 +258,7 @@ __attribute__((used)) static U t36_prep_impl(U manager, U eval) {
         } __except (t36_refresh_exception("T36_prepare_scope", GetExceptionInformation())) {
         }
     }
-    U result = ((U(*)(U))(game_base + 0x08161570))(manager);
+    U result = ((U(*)(U))(game_base + 0x08166db0))(manager);
     if (mode == 1 && !faulted && manager && t36_hours_wait.manager == manager && eval && t36_eval_scope.manager == manager) {
         __try {
             t36_refresh_phase="opening_hours_retry";
@@ -272,7 +272,7 @@ __attribute__((naked, used)) static void t36_prep_adapter(void) {
     __asm__ volatile("movq %rbx,%rdx\n\tjmp t36_prep_impl");
 }
 static int t36_instant_roll(U rng, int low, int high) {
-    int value = ((int (*)(U, int, int))(game_base + 0x03803b10))(rng, low, high);
+    int value = ((int (*)(U, int, int))(game_base + 0x038070e0))(rng, low, high);
     return mode == 1 && !faulted && t36_immediate ? (-2147483647 - 1) : value;
 }
 typedef struct {
@@ -302,7 +302,7 @@ static uint64_t r2_hire_check(const R2Hire *h) {
  return v;
 }
 static int r2_hire_file(R2Hire *h,int save) {
- wchar_t path[1024],temp[1100];DWORD n=GetModuleFileNameW(self_module,path,800);
+ wchar_t path[1024],temp[1100];DWORD n=DriDataFile(path,800);
  if(!n || n>=800)return 0;
  while(n && path[n-1]!=L'\\' && path[n-1]!=L'/')n--;
  if(swprintf(path+n,1024-n,L"HC-Hire-Cache")<0)return 0;
@@ -404,13 +404,13 @@ static int t36_grade(U leaving, Rec player, Rec team, int motivation) {
     U service = q(leaving + 0xc8);
     if (!service || motivation < 0 || motivation > 13)
         return -1;
-    int key = ((int (*)(U, int))(game_base + 0x0840a660))(service, motivation);
-    return ((int (*)(U, Rec *, int, Rec *))(game_base + 0x08407000))(service, &team, key, &player);
+    int key = ((int (*)(U, int))(game_base + 0x0840ff00))(service, motivation);
+    return ((int (*)(U, Rec *, int, Rec *))(game_base + 0x0840c8a0))(service, &team, key, &player);
 }
-static Rec t36_target(Rec team, Rec r) {
+static Rec t36_target_bounded(Rec team, Rec r, U limit) {
     Rec a = board_array(team), out = 0;
     U n = a ? array_count(a) : 0;
-    for (U j = 0; j < n && n <= 50; j++) {
+    for (U j = 0; j < n && n <= limit; j++) {
         Rec t = array_at(a, j), p = t ? reference(t, 10) : 0;
         int same = portal_same_record(r, p);
         release(p);
@@ -422,6 +422,9 @@ static Rec t36_target(Rec team, Rec r) {
     }
     release(a);
     return out;
+}
+static Rec t36_target(Rec team, Rec recruit) {
+    return t36_target_bounded(team,recruit,50);
 }
 static int t36_rank(const PortalQuality *q, int rating) {
     int k = 0;
@@ -440,6 +443,9 @@ static int t36_mutual(T36Candidate *v, T36School *s, T36School *origin, Rec p, i
         return 0;
     if (v->pos == 0 && dri_qb_block(q,rating,(int)scalar(p,191,0x100)))
         return 0;
+    DriPortalJob opening;
+    if(!dri_next_job(q,s->prestige,&opening) || !dri_job_fits(&opening,rating) ||
+       dri_job_fit(q,s->prestige,opening.rank,rating)<50)return 0;
     v->rank = t36_rank(q, rating);
     v->role = t36_role(q, v->rank);
     v->source_role = t36_role(old, t36_rank(old, rating));
@@ -504,7 +510,7 @@ static int t36_mutual(T36Candidate *v, T36School *s, T36School *origin, Rec p, i
     if (mot < 0 || mot > 13)
         return 0;
     int dst = t36_grade(leaving, p, s->team, mot),
-        need = ((int (*)(U, int, Rec *, Rec *))(game_base + 0x084330e0))(leaving, mot, &p, &s->team);
+        need = ((int (*)(U, int, Rec *, Rec *))(game_base + 0x08438980))(leaving, mot, &p, &s->team);
     /* This explicit opening-week check uses the roster Player in the native
        departure evaluator. Its ordinary call deliberately has no transfer context. */
     Rc4Member *member=rc4_member(v->recruit);
@@ -578,7 +584,7 @@ static int t36_purchase(T36Candidate *v, T36School *s, U eval, int reason) {
             goto done;
         PortalNativeCandidate c = {.rec = (U)r};
         c.values[8] = score > 0 ? score : 1;
-        if (((int (*)(U, Rec *, void *))(game_base + 0x081496c0))(manager, &s->team, &c))
+        if (((int (*)(U, Rec *, void *))(game_base + 0x0814ef00))(manager, &s->team, &c))
             goto done;
         target = t36_target(s->team, r);
         if (!target)
@@ -600,7 +606,7 @@ static int t36_purchase(T36Candidate *v, T36School *s, U eval, int reason) {
     /* Match the native CPU caller at 814df6f. No per-simulation recruit-class
        counter is supplied (the same optional argument accepted by the UI). */
     int rc = existing ? !t36_bid_debit(eval, s->team, target, price, 1)
-                      : ((int (*)(U, Rec *, Rec *, int, void *, int, int))(game_base + 0x0819ee10))(
+                      : ((int (*)(U, Rec *, Rec *, int, void *, int, int))(game_base + 0x081a46a0))(
                             manager, &s->team, &target, price, 0, i32(eval + 0x1a8), i32(eval + 0x1a4));
     if (rc || (int)scalar(target, 2, 0x100) < price || scalar(target, 12, 0x108) < 2)
         goto done;
@@ -676,7 +682,7 @@ static int t36_check_quote(T36Candidate *v, T36School *s, U eval, int reason) {
             return 0;
         /* Exact read-only expectation used to initialize a native RecruitTarget.
            Comparing the top three must never put three new records on boards. */
-        ask = ((int (*)(U, Rec *, Rec *))(game_base + 0x082c0c40))(finance, &v->recruit, &s->team);
+        ask = ((int (*)(U, Rec *, Rec *))(game_base + 0x082c6500))(finance, &v->recruit, &s->team);
     }
     Rec p = reference(v->recruit, 5);
     if (!p) {
@@ -1019,7 +1025,7 @@ end:
     release(f);
 }
 static void t36_initial_interest(U eval) {
-    ((void (*)(U))(game_base + 0x081a2670))(eval);
+    ((void (*)(U))(game_base + 0x081a7f00))(eval);
     if (mode != 1 || faulted)
         return;
     __try {
@@ -1065,7 +1071,7 @@ static void t36_transfers(U leaving) {
         } __except (fail_exception("T36_capture_departures", GetExceptionCode())) {
         }
     rc4_publishing.reason=captured?reasons:0;
-    __try {((void (*)(U))(game_base + 0x08429160))(leaving);}
+    __try {((void (*)(U))(game_base + 0x0842ea00))(leaving);}
     __finally {rc4_publishing.reason=0;rc4_publishing.f=0;}
     if(mode!=1 || faulted)return;
     __try {
@@ -1115,7 +1121,7 @@ static void t36_retry_hours(U manager) {
 }
 
 static void t36_hours_published(U manager, int event) {
-    ((void (*)(U, int))(game_base + 0x081ab310))(manager, event);
+    ((void (*)(U, int))(game_base + 0x081b0ba0))(manager, event);
     if (mode != 1 || faulted || !manager)
         return;
     __try {

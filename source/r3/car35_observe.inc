@@ -55,6 +55,7 @@ static void car35_module_trace(void *m) {
     if(changed) {car35_last_module=m;car35_last_year=year;car35_last_week=week;car35_last_type=type;}
     ReleaseSRWLockExclusive(&car35_observe_lock);
     if(!changed)return;
+    if(car35_check_selected_user_hire(m,NULL,NULL))return;
     log_line("CAR35_PHASE year=%d week=%d type=%d stage=%d active=%d",year,week,type,car35_get(season,3,0),car35_get(season,12,1));
     void *tuning=NULL;car35_local_read((U)m+0x148,&tuning,8);
     log_line("CAR35_HC_TUNING fired_min=%d fired_max=%d hc_poach_threshold=%d coord_poach_threshold=%d tenure_comparison=strict_greater_than loaded_values=1",
@@ -74,7 +75,7 @@ static void car35_generation(void *m) {
     int stored=context && TlsSetValue(car35_generation_tls,context)!=0;
     log_line("CAR35_GENERATION boundary=begin event=%ld configured_batch=%d observation_only=%d retention_context=%d",event,car35_get(m,3,2),mode!=1,stored);
     car35_franchise_trace(f,"generation_before",0);
-    if(mode!=1 || (stored && manager && pool))((void(*)(void*))(game_base+0x0817a9b0))(m);
+    if(mode!=1 || (stored && manager && pool))((void(*)(void*))(game_base+0x081801f0))(m);
     else log_line("CAR35_SUPPLY_GUARD event=%ld reason=missing_safe_generation_context native_generation_skipped=1",event);
     int restored=!stored || TlsSetValue(car35_generation_tls,previous)!=0;
     if(context) {
@@ -96,7 +97,7 @@ static void car35_cleanup_pool(void *m,void **array) {
         void *c=car35_contract_at(a,i);car35_coach_trace(c,"cleanup_scheduled",-1,-1);car35_release_reference(c);
     }
     int preserved=car35_preserve_pool(m,a);
-    if(!preserved)((void(*)(void*,void**))(game_base+0x08606e80))(m,array);
+    if(!preserved)((void(*)(void*,void**))(game_base+0x0860c730))(m,array);
     size_t after=0;void *remaining=array?*array:NULL;int after_valid=car35_contract_count(remaining,&after);
     log_line("CAR35_CLEANUP boundary=end count=%llu valid=%d before_count=%llu generation_event=%ld observation_only=%d retained_policy=%d",
       (unsigned long long)after,after_valid,(unsigned long long)n,car35_generation_events,!preserved,preserved);
@@ -114,7 +115,7 @@ static void car35_generated_batch(void *m,void **template_ref,void *vector) {
     for(U p=begin;valid && p<end;p+=8) {
         void *c=NULL;if(car35_local_read(p,&c,8))car35_coach_trace(c,"generated_raw",-1,-1);
     }
-    ((void(*)(void*,void**,void*))(game_base+0x08177450))(m,template_ref,vector);
+    ((void(*)(void*,void**,void*))(game_base+0x0817cc90))(m,template_ref,vector);
     /* Re-read vector bounds; do not rely on borrowed pointers across native. */
     valid=car35_local_read((U)vector,&begin,8) && car35_local_read((U)vector+8,&end,8) &&
       end>=begin && (end-begin)%8==0 && (end-begin)/8<=4096;
@@ -132,7 +133,7 @@ static void **car35_opening(void *m,void **out,int reason,int role,void **previo
     void *team=team_ref?*team_ref:NULL,*old=previous?*previous:NULL;
     log_line("CAR35_OPENING_BEGIN event=%ld team_row=%lu team=%d role=%d reason=%d previous_coach_row=%lu previous_status=%d emergent=%d flag=%d caller_rva=0x%llx",
       event,(unsigned long)car35_row(team),car35_get(team,383,2),role,reason,(unsigned long)car35_row(old),car35_get(old,12,0),emergent,flag,(unsigned long long)((U)__builtin_return_address(0)-game_base));
-    void **result=((void**(*)(void*,void**,int,int,void**,void**,unsigned char,unsigned char))(game_base+0x08327050))(m,out,reason,role,previous,team_ref,emergent,flag);
+    void **result=((void**(*)(void*,void**,int,int,void**,void**,unsigned char,unsigned char))(game_base+0x0832c910))(m,out,reason,role,previous,team_ref,emergent,flag);
     void *job=out?*out:NULL;
     log_line("CAR35_OPENING_END event=%ld job_row=%lu returned=%d role=%d reason=%d emergent=%d filled=%d",
       event,(unsigned long)car35_row(job),job!=NULL,car35_get(job,6,0),car35_get(job,8,0),car35_get(job,5,1),car35_get(job,1,1));

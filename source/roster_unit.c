@@ -1,3 +1,4 @@
+#include "fbmm_host.h"
 #define DriInitialize Rm18RosterInitialize
 #define DriDisable Rm18RosterDisable
 #define DriDiagnosticInfo Rm18RosterDiagnosticInfo

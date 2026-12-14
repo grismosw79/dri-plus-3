@@ -1,5 +1,6 @@
 /* RM17R3 dynamic CPU roster prep at Encourage Transfers. */
 #include "read_core.inc"
+#include "match85.inc"
 static LONG64 invocation;
 static volatile LONG site_visits[CAR35_CALL_COUNT];
 static volatile LONG observer_thread;
@@ -123,8 +124,8 @@ static __declspec(noinline) DWORD initialize_once(void) {
     accepted_r3_base=(U)self_module;
     if(!accepted_r3_base)return 18;
     unsigned char cap=0;
-    if(!local_read(game_base+0x81b4031,&cap,1) || cap!=89)return 20;
-    wchar_t path[32768];DWORD n=GetModuleFileNameW(self_module,path,32000);
+    if(!local_read(game_base+0x81b98c1,&cap,1) || cap!=89)return 20;
+    wchar_t path[32768];DWORD n=DriDataFile(path,32000);
     if(!n || n>=32000)return 12;while(n && path[n-1]!=L'\\')n--;
     SYSTEMTIME t;GetSystemTime(&t);
     swprintf(path+n,32768-n,L"RM18R22_Roster_%04u%02u%02u_%02u%02u%02u_%lu.jsonl",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,(unsigned long)GetCurrentProcessId());
@@ -136,8 +137,9 @@ static __declspec(noinline) DWORD initialize_once(void) {
     for(unsigned i=0;i<sizeof(fields_Player)/sizeof(RMField);i++)append(fields,sizeof(fields),&len,"%s\"%s\"",i?",":"",fields_Player[i].name);
     append(fields,sizeof(fields),&len,"]");emit(fields);
     if(!verify_build()){log_verify_failure();log_line("SIGNATURE_OR_SCHEMA_MISMATCH; no RM17R3 hooks installed");return 13;}
-    log_line("R3_COMPAT_PASS grade_rva=0x08407000 owned_combined_symbol=HookEpsGrade; exact detour and unchanged tail verified");
+    log_line("R3_COMPAT_PASS grade_rva=0x0840c8a0 owned_combined_symbol=HookEpsGrade; exact detour and unchanged tail verified");
     if(capture_fault)return 12;
+    ResumeMatch85=game_base+0x087485f9u;
     if(!car35_install_all()){log_verify_failure();log_line("INSTALL_FAILED; restart game");return 15;}
     if(capture_fault)return 12;
     InterlockedExchange(&enabled,1);log_line("READY RM18R22 roster module; combined enrollment90 active; disposable ENC branch only; live validation pending");

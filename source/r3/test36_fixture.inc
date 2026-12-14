@@ -1,5 +1,18 @@
 /* Compiled only in the instrumented test DLL. These entry points call the
    production callbacks and are excluded from the Windows distribution DLL. */
+__declspec(dllexport) void DriTestIC1Configure(U base,int active) {
+    DriTestCar35Configure(base,active);faulted=0;
+    cleanup_tls=74;TlsSetValue(cleanup_tls,NULL);
+    t36_active_eval=0;t36_designated=0;t36_destination=0;
+}
+__declspec(dllexport) int DriTestIC1Before(Registers *r) {return DriOnPortalInstant(r);}
+__declspec(dllexport) void DriTestIC1After(Registers *r) {DriAfterPortalInstant(r);}
+__declspec(dllexport) U DriTestIC1Resolve(U manager,Rec recruit,Rec team,int *designated) {
+    Rec e=portal_instant_eval(manager,recruit,team,designated);U result=(U)e;release(e);return result;
+}
+__declspec(dllexport) void DriTestIC1Designate(U eval,Rec recruit,Rec team) {
+    t36_active_eval=eval;t36_designated=recruit;t36_destination=team;
+}
 __declspec(dllexport) int DriR2H1Instant(U manager, Rec r, Rec team, Rec target, int price) {
     t36_designated = r;
     t36_destination = team;
@@ -143,7 +156,7 @@ __declspec(dllexport) int DriR2BoardFixture(U e,Rec team,Rec r,Rec weak,int sele
  if(!mode0)return r2_hs_spares(team,e,c->plan,1,0);
  return r2_hs_add(team,r,e,338);
 }
-__declspec(dllexport) int DriR2Lone(Rec r,Rec t,U e){return r2_portal_live(r,t,e);}
+__declspec(dllexport) int DriR2Lone(Rec r,Rec t,U e){PortalRoomIssue issue={0};return r2_portal_live_checked(r,t,e,&issue);}
 __declspec(dllexport) void DriR2FundingTick(Rec t,U e){r2_funding_tick(t,e);}
 __declspec(dllexport) U DriR2BeforeActions(U e,Rec t){return r2_before_actions(e,&t);}
 __declspec(dllexport) int DriR2BatchClosed(void){return r2_funding_batch.closed;}

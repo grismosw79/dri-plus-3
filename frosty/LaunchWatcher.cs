@@ -123,6 +123,7 @@ namespace DriPlus
             string candidate = null;
             TimeSpan firstSeen = TimeSpan.Zero;
             bool retryAfterPost = false;
+            string operation = "Waiting for the CFB27 game window";
             try
             {
                 // Without Pre there is no trusted start-time boundary. Never
@@ -130,7 +131,7 @@ namespace DriPlus
                 if (!attempt.HasPre)
                 {
                     host.Note(attempt.Log, "Automatic activation refused: no matching pre-launch callback. Close CFB27 and launch again through MMC.");
-                    if (Current(attempt)) host.Error(FailureReport.Message("LAUNCH-NO-PRE", attempt.Log));
+                    if (Current(attempt)) host.Error(FailureReport.Message("LAUNCH-NO-PRE"));
                     return;
                 }
                 while (Current(attempt))
@@ -140,9 +141,10 @@ namespace DriPlus
                     if (timedOut)
                     {
                         host.Note(attempt.Log, "Timed out waiting for one stable CFB27 window after post-launch.");
-                        if (Current(attempt)) host.Error(FailureReport.Message("LAUNCH-WINDOW-TIMEOUT", attempt.Log));
+                        if (Current(attempt)) host.Error(FailureReport.Message("LAUNCH-WINDOW-TIMEOUT"));
                         return;
                     }
+                    operation = "Checking for a stable CFB27 game window";
                     WindowScan scan = host.Scan(attempt.Earliest);
                     string key = scan.Game == null ? null : scan.Game.Key;
                     if (scan.State != previous || key != candidate)
@@ -163,6 +165,7 @@ namespace DriPlus
                                 return;
                             }
                         }
+                        operation = "Starting the gameplay monitor and verifying its session";
                         ActivationResult result = host.Activate(scan.Game, attempt.Log, () => Current(attempt), Remember);
                         host.Note(attempt.Log, "Activation result: " + result);
                         if (result != ActivationResult.GameExited) return;
@@ -181,7 +184,7 @@ namespace DriPlus
                 host.Note(attempt.Log, "Watcher failed: " + ex);
                 lock (gate) { retryAfterPost = !attempt.SawPost; }
                 if (retryAfterPost) host.Note(attempt.Log, "MMC post-launch can retry this watcher.");
-                else if (Current(attempt)) host.Error(FailureReport.Message(FailureReport.ExceptionCode("LAUNCH", ex), attempt.Log));
+                else if (Current(attempt)) host.Error(FailureReport.Message(FailureReport.ExceptionCode("LAUNCH", ex), FailureReport.ExceptionDetail(operation, ex)));
             }
             finally
             {

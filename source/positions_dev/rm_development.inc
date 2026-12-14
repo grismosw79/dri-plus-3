@@ -17,7 +17,7 @@ static void dev_apply_down(void *module,Rec player,Rec team,int index,int before
     player_snapshot_values("DOWN_BEFORE",player,d->source,values);
     memcpy(expected,values,sizeof(values));expected[field_slot("TraitDevelopment")]=before-1;
     if(!set_scalar(player,271,3,before-1)){capture_error("development decrease write");return;}
-    ((void(*)(void*,Rec*,Rec*,int,Rec*))(game_base+0x831b8c0))(module,&player,&team,-1,&nil);release(nil);
+    ((void(*)(void*,Rec*,Rec*,int,Rec*))(game_base+0x8321180))(module,&player,&team,-1,&nil);release(nil);
     player_snapshot("DOWN_NATIVE_AFTER",player,d->source,0,0);
     if(!read_all(player,values)){capture_error("development after capture");return;}
     for(unsigned f=0;f<RM_FIELD_COUNT;f++)if(values[f]!=expected[f]&&!set_slot(player,(int)f,expected[f])){capture_error("development preservation repair");return;}
@@ -51,7 +51,7 @@ static void dev_callback(void *module,Rec *player,Rec *team,Rec *talent,int sour
     }
 forward:
     if(active)player_snapshot("DEV_BEFORE",*player,source,0,0);
-    ((void(*)(void*,Rec*,Rec*,Rec*))(game_base+0x831bae0))(module,player,team,talent);
+    ((void(*)(void*,Rec*,Rec*,Rec*))(game_base+0x83213a0))(module,player,team,talent);
     if(active) {
         TlsSetValue(dev_tls_index,previous);
         if(!capture_fault) {
@@ -65,7 +65,7 @@ forward:
 static void rm_dev_roster(void *a,Rec*b,Rec*c,Rec*d){dev_callback(a,b,c,d,0);}
 static void rm_dev_commit(void *a,Rec*b,Rec*c,Rec*d){dev_callback(a,b,c,d,1);}
 static int rm_score(void *module,Rec *player) {
-    int result=((int(*)(void*,Rec*))(game_base+0x831b4f0))(module,player);
+    int result=((int(*)(void*,Rec*))(game_base+0x8320db0))(module,player);
     RMDevContext *c=TlsGetValue(dev_tls_index);
     if(c&&enabled&&!capture_fault&&player&&same_record(*player,c->player)) {
         const RMDevRecord *d=dev_records+c->index;
@@ -76,7 +76,7 @@ static int rm_score(void *module,Rec *player) {
     return result;
 }
 static int rm_chance(void *module,int score,Rec *player,Rec *talent) {
-    int native=((int(*)(void*,int,Rec*,Rec*))(game_base+0x831b060))(module,score,player,talent);
+    int native=((int(*)(void*,int,Rec*,Rec*))(game_base+0x8320920))(module,score,player,talent);
     RMDevContext *c=TlsGetValue(dev_tls_index);
     if(c&&enabled&&!capture_fault&&player&&same_record(*player,c->player)) {
         const RMDevRecord *d=dev_records+c->index;

@@ -30,8 +30,7 @@ static int hs_cleanup_exception(const HsCleanupTrace *trace,DWORD code) {
 static int portal_cleanup_same(Rec a,Rec b) {
  return a && b && q((U)a+0x10)==q((U)b+0x10) && row(a)==row(b);
 }
-static PortalCleanupOwner *portal_cleanup_slot(PortalCleanupOwner *map,Rec rec,int create) {
- U table=q((U)rec+0x10);uint32_t rid=row(rec);
+static PortalCleanupOwner *portal_cleanup_key(PortalCleanupOwner *map,U table,uint32_t rid,int create) {
  unsigned at=(unsigned)((table>>4)^((U)rid*2654435761u))&(PORTAL_CLEANUP_SLOTS-1);
  for(unsigned i=0;i<PORTAL_CLEANUP_SLOTS;i++,at=(at+1)&(PORTAL_CLEANUP_SLOTS-1)) {
   PortalCleanupOwner *s=&map[at];
@@ -42,6 +41,9 @@ static PortalCleanupOwner *portal_cleanup_slot(PortalCleanupOwner *map,Rec rec,i
   }
  }
  return 0;
+}
+static PortalCleanupOwner *portal_cleanup_slot(PortalCleanupOwner *map,Rec rec,int create) {
+ return portal_cleanup_key(map,q((U)rec+0x10),row(rec),create);
 }
 static PortalCleanupAuthorization *portal_cleanup_authorization(int create) {
  if(cleanup_tls==TLS_OUT_OF_INDEXES)return 0;
@@ -234,7 +236,7 @@ static int portal_cleanup_run_kind(U eval,Rec filter,int expected_owner,int hs,R
   U candidate[6]={(U)item->recruit,0,0,0,0,0};Rec team=item->team;
   int rc;
   if(hs_cleanup_trace)hs_cleanup_step("remove_target",(int)item->tid,(int)row(item->recruit),(int)i);
-  __try {rc=((int(*)(U,Rec*,void*))(game_base+0x081a7b10))(manager,&team,candidate);}
+  __try {rc=((int(*)(U,Rec*,void*))(game_base+0x081ad3a0))(manager,&team,candidate);}
   __finally {auth->active=0;}
   hs_cleanup_step("verify_removal",(int)item->tid,-1,(int)i);
   unsigned offers_after=scalar(item->recruit,14,0x100);

@@ -1,3 +1,4 @@
+#include "release_label.h"
 /* T3 Steam compatibility TEST monitor. Native gameplay DLL and its guards are unchanged. */
 #ifndef UNICODE
 #define UNICODE 1
@@ -103,9 +104,9 @@ static int run_remote(HANDLE process,uintptr_t address,void *arg,DWORD *code) {
     int ok=GetExitCodeThread(thread,code);CloseHandle(thread);return ok?1:0;
 }
 int wmain(int argc,wchar_t **argv) {
-    puts("DRI+ 3.0 RM18R22 TU1117 T3 - Steam compatibility TEST monitor");
-    puts("Launch through Frosty with your current DRI 3.0 mod profile. Activate once at the game's main menu before loading your prepared dynasty.");
-    puts("Wait for RM18R22 READY and the monitoring messages. Keep this window open while playing.");
+    puts("DRI+ 3.1 gameplay monitor");
+    puts("Launch through Frosty with your DRI+ 3.1 profile and wait for the Ready dialog before loading your prepared dynasty.");
+    puts("Wait for DRI+ 3.1 Ready and the monitoring messages. Keep this window open while playing.");
     int disable=argc>1 && !_wcsicmp(argv[1],L"disable");
     DWORD pid=find_game();if(!pid){puts("Open exactly one CollegeFB27 game process first.");return 3;}
     MODULEENTRY32W game,dll;
@@ -121,7 +122,7 @@ int wmain(int argc,wchar_t **argv) {
             if(attr==INVALID_FILE_ATTRIBUTES||!(attr&FILE_ATTRIBUTE_DIRECTORY)){puts("Required runtime cache folders are missing. Re-extract the complete release and relaunch through Frosty.");return 5;}
         }
     }
-    char digest[65],game_digest[65];puts("Checking supported executable and combined RM18R22 DLL...");
+    char digest[65],game_digest[65];puts("Checking supported executable and DRI+ 3.1 runtime DLL...");
     if(!hash_file(game.szExePath,digest)) {
         puts("Could not read or hash the game executable. No patch was installed.");return 6;
     }
@@ -129,14 +130,12 @@ int wmain(int argc,wchar_t **argv) {
     if(!supported_game_hash(digest)) {
         puts("Unsupported game executable. No patch was installed.");return 6;
     }
-    if(!strcmp(digest,GAME_HASH_STEAM_MMC)) {
-        puts("Steam/MMC test fingerprint accepted. Native compatibility checks remain required; live qualification is pending.");
-    }
+    puts("DRI+ 3.1 TU1210 T2 executable matched. Checking runtime and native compatibility.");
     memcpy(game_digest,digest,65);
-    if(!hash_file(path,digest) || strcmp(digest,DRI_DLL_HASH)){puts("RM18R22 DLL/launcher mismatch. Re-extract the complete R22 release and restart Frosty.");return 7;}
+    if(!hash_file(path,digest) || strcmp(digest,DRI_DLL_HASH)){puts("DRI+ 3.1 DLL/monitor mismatch. Re-extract the complete 3.1 release and restart Frosty.");return 7;}
     int loaded=find_module(pid,DLL_NAME,&dll);
-    if(loaded && _wcsicmp(path,dll.szExePath)){puts("Another RM18R22 folder is loaded. Restart the game before switching folders.");return 8;}
-    if(disable && !loaded){puts("RM18R22 is not loaded.");return 0;}
+    if(loaded && _wcsicmp(path,dll.szExePath)){puts("A DRI runtime from another folder is loaded. Restart the game before switching folders.");return 8;}
+    if(disable && !loaded){puts("DRI+ 3.1 is not loaded.");return 0;}
     HANDLE process=OpenProcess(SYNCHRONIZE|PROCESS_CREATE_THREAD|PROCESS_QUERY_INFORMATION|PROCESS_VM_OPERATION|PROCESS_VM_READ|PROCESS_VM_WRITE,FALSE,pid);
     if(!process){printf("Cannot open game process (Windows error %lu). No bypass is attempted.\n",GetLastError());return 9;}
     int result=10;DWORD code=0;
@@ -161,12 +160,12 @@ int wmain(int argc,wchar_t **argv) {
     if(slash) {
         SYSTEMTIME t;GetSystemTime(&t);
         swprintf(slash+1,32768-(slash+1-receipt),L"RM18R22_Receipt_%04u%02u%02u_%02u%02u%02u_%lu.txt",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,(unsigned long)pid);
-        FILE *f=_wfopen(receipt,L"wb");if(f){fprintf(f,"build=RM18R22_RELEASE\nmonitor_build=R22_TU1117_T3_STEAM_TEST\nmode=%s\ngame_sha256=%s\ncombined_dll_sha256=%s\ninitialize_result=%lu\nprocess_id=%lu\nsource_baseline=RM18R21\nemergency_HC_promotions=CPLUS_THEN_C_THEN_CMINUS_NATIVE_EMPTY_TIERS_ONLY\nnormal_HC_promotion_floor=CPLUS\nrefresh_fix=PP28_AND_CURRENT_OFFSEASON_EVALUATORS\nposition_feature_enabled=1\nannual_development_enabled=1\nroster_feature_enabled=1\nfull_board_reservation=0\nenrollment_ceiling=90\nroster_limits=STORED_AND_ACTIVE_ENROLLMENT_LIMITS_VERIFIED\npermanent_custom_cuts=CONDITIONAL_ABOVE90_AFTER_QUALIFIED_HOMES\ninvalid_user_roster=CPU_RULES_THIS_ENC_PASS\ninvalid_user_triggers=BELOW85_ABOVE90_COMPATIBLE_MINIMUM_GAP\nvalid_user_roster=UNTOUCHED\nlive_requalification=REFRESH_UNCOMMITTED_PLAN\ncut_lifecycle=VERIFIED_RETIREMENT_THEN_NATIVE_DISPOSAL_ALLOWED\nfinal_audit=OWNERSHIP_FOOTBALL_NIL_CENSUS_AND_CALLBACK_ORDER\nrole_selection=NATIVE_PROJECTED_ROLES_REQUIRE_REVIEW\ncombined_live_status=CAROUSEL_AND_YEAR3_PRE_PASSED\npackaged_launch_live_check=SEPARATE_FROM_GAMEPLAY_TEST\n",disable?"DISABLE":"ACTIVE",game_digest,DRI_DLL_HASH,(unsigned long)code,(unsigned long)pid);fclose(f);}
+        FILE *f=_wfopen(receipt,L"wb");if(f){fprintf(f,"build=RM18R22_RELEASE\nrelease=3.1\nplugin_version=3.1.0.3\nmonitor_build=R22_TU1210_T2_HC1_CXP1_IC1_SIGNED_OFFERS_ACADEMY_DEPTH_ROSTER_PROGRESS_CAPACITY_SEARCH_STARTER_NIL_PORTAL_JOBS\nportal_jobs=ROLE_FIT_PLACEMENT_V1\nportal_projection=VERIFIED_SCHEME_NSD_V2\nportal_roster=ENCOURAGE_TRANSFERS_CLEANUP\nportal_priority=LIVE_COMPARISON_V3\nportal_coverage=FUNDED_SLOTS_V1\nportal_winning_nil=ACCEPTED_BID_V1\nroster_nil=STARTERS_OVR_PRIOR_PAY_V1\ncoach_balance=CXP1\ncoach_xp_default=FTC_NORMAL_0.50\ncoach_xp_awards=FTC_REBALANCED_PRIVATE_COACH_DATA\ncoach_contract=BOUNDED_LEVEL_PRESTIGE_DESTINATION_ROLE\ncoach_balance_live_validation=PENDING\nmatch_roster_selection=DEPTH_CHART_THEN_OVR\nnative_match_capacity=85\nmatch85_live_validation=PENDING\nmode=%s\ngame_sha256=%s\ncombined_dll_sha256=%s\ninitialize_result=%lu\nprocess_id=%lu\nsource_baseline=RM18R22_HC1_3.0.22.5\nemergency_HC_promotions=CPLUS_THROUGH_F_NATIVE_EMPTY_TIERS_UNATTACHED_CPU_ONLY\nnormal_HC_promotion_floor=CPLUS\nrefresh_fix=PP28_AND_CURRENT_OFFSEASON_EVALUATORS\nposition_feature_enabled=1\nannual_development_enabled=1\nroster_feature_enabled=1\nfull_board_reservation=0\nenrollment_ceiling=90\nroster_limits=STORED_AND_ACTIVE_ENROLLMENT_LIMITS_VERIFIED\npermanent_custom_cuts=CONDITIONAL_ABOVE90_AFTER_QUALIFIED_HOMES\ninvalid_user_roster=CPU_RULES_THIS_ENC_PASS\ninvalid_user_triggers=BELOW85_ABOVE90_COMPATIBLE_MINIMUM_GAP\nvalid_user_roster=UNTOUCHED\nlive_requalification=REFRESH_UNCOMMITTED_PLAN\ncut_lifecycle=VERIFIED_RETIREMENT_THEN_NATIVE_DISPOSAL_ALLOWED\nfinal_audit=OWNERSHIP_FOOTBALL_NIL_CENSUS_AND_CALLBACK_ORDER\nrole_selection=NATIVE_PROJECTED_ROLES_REQUIRE_REVIEW\ncombined_live_status=SIGNED_OFFER_TEST_PENDING\npackaged_launch_live_check=SEPARATE_FROM_GAMEPLAY_TEST\n",disable?"DISABLE":"ACTIVE",game_digest,DRI_DLL_HASH,(unsigned long)code,(unsigned long)pid);fclose(f);}
     }
     if(code==19)puts("An older DRI DLL is already loaded. Close the game; disable the older DRI plugin or manual launcher, then relaunch through Frosty.");
-    if(code==21)puts("RM18R22 is already initialized. This launcher is needed only once per game process.");
-    if(code){printf("RM18R22 refused activation (code %lu). Do not advance. Keep logs/receipt and restart the game.\n",code);goto done;}
-    puts(disable?"RM18R22 disabled. Restart the game before continuing.":"RM18R22 READY: combined recruiting, carousel, positions/development, enrollment90 and roster prep enabled.");
+    if(code==21)puts("DRI+ 3.1 is already initialized. This launcher is needed only once per game process.");
+    if(code){printf("DRI+ 3.1 refused activation (code %lu). DRI+ 3.1 could not start. Do not advance. Keep logs/receipt and restart the game.\n",code);goto done;}
+    puts(disable?"DRI+ 3.1 disabled. Restart the game before continuing.":"DRI+ 3.1 READY: combined recruiting, carousel, positions/development, enrollment90 and roster prep enabled.");
     if(!disable)puts("For support, close the game and run COLLECT-DRI-DIAGNOSTICS.cmd from the release folder. Send its ZIP and your last good dynasty save.");
     result=disable?0:monitor_runtime(process,path,pid);
 done:

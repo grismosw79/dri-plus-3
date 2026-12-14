@@ -34,7 +34,7 @@ int DriOnAcademy29ReturnTarget(Registers *r) {
   if(linked && !same){release(linked);portal_fault("academy_return_target_conflict");return 1;}
   release(linked);
   if(!same) {
-   ((void(*)(Rec,U,Rec*))(game_base+0x0805e530))(target,field(schema(target),10),&recruit);
+   ((void(*)(Rec,U,Rec*))(game_base+0x08063d90))(target,field(schema(target),10),&recruit);
    linked=reference(target,10);same=linked && portal_same_record(linked,recruit);release(linked);
    if(!same){portal_fault("academy_return_target_write");return 1;}
   }
@@ -126,7 +126,7 @@ static int academy29_restore(Registers *r) {
    }
    if(count>12000-academy29_pending_count){portal_fault("academy_return_pending_limit");return -1;}
    log_line("TEST29R4_ACADEMY_RETURN_PASS,%u,AFTER_NORMAL_PORTAL_FINALIZATION",count);
-   ((void(*)(U,U,U))(game_base+0x081b5670))(eval,r->rbp-0x78,r->rbp-0x18);
+   ((void(*)(U,U,U))(game_base+0x081baf00))(eval,r->rbp-0x78,r->rbp-0x18);
    for(unsigned i=0;i<count && !faulted;i++) {
     int owner=-1;Rec player=reference(pending[i],5);
     unsigned origin=player?scalar(player,230,0x100):255;

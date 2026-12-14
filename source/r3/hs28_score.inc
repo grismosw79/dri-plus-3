@@ -61,7 +61,7 @@ static int hs28_native_score(Rec recruit,Rec team,U eval,int *out) {
  struct {U rec;int32_t values[10];} candidate={(U)recruit,{0}};
  _Static_assert(sizeof(candidate)==48,"HS native score candidate ABI");
  ((void(*)(U,unsigned char,unsigned char,Rec*,U*,void*,int))
-  (game_base+0x081858a0))(scorer,0,0,&team,cache,&candidate,(int)scope.week);
+  (game_base+0x0818b130))(scorer,0,0,&team,cache,&candidate,(int)scope.week);
  if(candidate.rec!=(U)recruit)return 0;
  *out=candidate.values[8];return 1;
 }

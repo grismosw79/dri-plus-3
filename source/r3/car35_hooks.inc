@@ -1,4 +1,5 @@
 static void car35_module_trace(void *m);
+static void car35_filter_open_jobs(void *module,void *target);
 /* Native ABI boundaries are guarded by captured bytes. These hooks never
    alter saved record fields directly. Candidate scores and native return
    values are changed; original engine code owns offer/contract assignments. */
@@ -124,7 +125,7 @@ __declspec(dllexport) unsigned char car35_broad_hook(void *module,void **coach_r
     Car35GateContext context={module,coach,team,destination};
     void *previous=TlsGetValue(car35_gate_tls);
     int stored=TlsSetValue(car35_gate_tls,&context)!=0;
-    unsigned char result=((Broad)(game_base+0x08330e30))(module,coach_ref,team_ref,old_team,cap,flag);
+    unsigned char result=((Broad)(game_base+0x083366f0))(module,coach_ref,team_ref,old_team,cap,flag);
     if(stored)TlsSetValue(car35_gate_tls,previous);
     car35_BuildContext *build=(car35_BuildContext*)TlsGetValue(car35_tls_index);
     if(build && build->coordinator_enabled && build->module==module && build->team==team &&
@@ -181,12 +182,12 @@ __declspec(dllexport) unsigned char car35_gate_hook(void *module,void **coach_re
 static int car35_coordinator_budget(car35_BuildContext *c,int original,U caller) {
     int allocated=-1,available=-1,proposed=original;
     const char *reason="native_scope_retained";
-    if(c && c->coordinator_enabled && (caller==0x08352cdd || caller==0x0892df4e) && original>0) {
+    if(c && c->coordinator_enabled && (caller==0x0835859d || caller==0x0893370e) && original>0) {
         car35_record_field(c->team,c->destination==1?184:59,2,&allocated);
         int values[3]={0,0,0};
         struct {int *begin,*end,*capacity;} vector={values,values+3,values+3};
         void *team=c->team;
-        ((void(*)(void*,void**,void*))(game_base+0x0833bd00))(c->module,&team,&vector);
+        ((void(*)(void*,void**,void*))(game_base+0x083415c0))(c->module,&team,&vector);
         if(vector.begin==values && vector.end==values+3 && vector.capacity==values+3) {
             available=values[c->destination];
             if(available>=0) {
@@ -202,9 +203,10 @@ static int car35_coordinator_budget(car35_BuildContext *c,int original,U caller)
 __declspec(dllexport) void car35_builder_hook(void *module,void **team_ref,int destination,
                                                void *out,unsigned char a5,unsigned char a6,int a7) {
     typedef void (*Build)(void*,void**,int,void*,unsigned char,unsigned char,int);
-    Build original=(Build)(game_base+0x08345870u);
+    Build original=(Build)(game_base+0x0834b130u);
     U caller=(U)__builtin_return_address(0)-game_base;
     car35_module_trace(module);
+    if(destination==0 && team_ref)car35_filter_open_jobs(module,*team_ref);
     log_line("CAR35_BUILD_CALL caller_rva=0x%llx destination=%d flag5=%d flag6=%d points=%d",(unsigned long long)((U)__builtin_return_address(0)-game_base),destination,a5,a6,a7);
     void *team=NULL;int user=-1,week=-1,now=-1,cap=-1;
     car35_BuildContext *previous=(car35_BuildContext*)TlsGetValue(car35_tls_index),*c=NULL;
@@ -244,7 +246,7 @@ __declspec(dllexport) void car35_builder_hook(void *module,void **team_ref,int d
     Car35Emergency *emergency=car35_emergency_context();
     U empty_begin=0,empty_end=0;
     int staged=mode==1 && c && !c->bad && emergency && !emergency->building && !emergency->selected &&
-        emergency->module==module && emergency->team==team && destination==0 && caller==0x083362d8 &&
+        emergency->module==module && emergency->team==team && destination==0 && caller==0x0833bb98 &&
         a5==0 && a6==1 && car35_emergency_owner(emergency) && car35_emergency_vacancy(team) &&
         car35_emergency_vector(out,&empty_begin,&empty_end) && empty_begin==empty_end;
     if(staged) {
@@ -253,7 +255,9 @@ __declspec(dllexport) void car35_builder_hook(void *module,void **team_ref,int d
            Native emergency selection uses the first entry, even at score 0;
            normal affordability/interest gates are not grafted onto it. */
         emergency->building=1;emergency->build=c;
-        for(int floor=6;floor<=8;floor++) {
+        for(int floor=6;floor<=12;floor++) {
+            if(floor==9)log_line("CAR35_EMERGENCY_FALLBACK build=%ld team_row=%lu reason=Cplus_C_Cminus_exhausted policy=best_remaining_native_eligible_unattached_CPU_free_agent normal_floor_Cplus=6",
+                c->id,(unsigned long)car35_row(team));
             emergency->floor=floor;
             original(module,team_ref,destination,out,a5,a6,points);
             U b=0,e=0;int valid=car35_emergency_vector(out,&b,&e);
@@ -314,17 +318,17 @@ __declspec(dllexport) int car35_score_hook(void *module,void **team_ref,int dest
 /* Observe the actual loaded school-fit curve at its native evaluation site.
    Values come from the active FTC, not a package banner or hardcoded policy. */
 __declspec(dllexport) int car35_school_curve_hook(void *spline,int prestige,int flag) {
-    int result=((int(*)(void*,int,int))(game_base+0x07e0f080))(spline,prestige,flag);
+    int result=((int(*)(void*,int,int))(game_base+0x07e148e0))(spline,prestige,flag);
     car35_BuildContext *c=(car35_BuildContext*)TlsGetValue(car35_tls_index);
     if(c)log_line("CAR35_SCHOOL_CURVE build=%ld team_row=%lu destination=%d school_prestige=%d fit_points=%d",c->id,(unsigned long)car35_row(c->team),c->destination,prestige,result);
     return result;
 }
 static unsigned char car35_compare(const void *a,const void *b) {
     car35_BuildContext *c=(car35_BuildContext*)TlsGetValue(car35_tls_index);
-    if(!c || !c->sort_active)return ((unsigned char(*)(const void*,const void*))(game_base+0x08353fe0u))(a,b);
+    if(!c || !c->sort_active)return ((unsigned char(*)(const void*,const void*))(game_base+0x083598a0u))(a,b);
     void *ca=*(void*const*)a,*cb=*(void*const*)b;
     car35_CandidateMeta *x=car35_meta_for(c,ca,0),*y=car35_meta_for(c,cb,0);
-    if(!x || !y)return ((unsigned char(*)(const void*,const void*))(game_base+0x08353fe0u))(a,b);
+    if(!x || !y)return ((unsigned char(*)(const void*,const void*))(game_base+0x083598a0u))(a,b);
     if(c->coordinator_enabled) {
         if(x->tier!=y->tier)return x->tier>y->tier;
         if(x->tier==4) {
@@ -345,9 +349,9 @@ static unsigned char car35_compare(const void *a,const void *b) {
    positive fits and supported raw-zero candidates. No status bonus. */
 static void car35_coordinator_sort(void *begin,void *end,void *compare,car35_BuildContext *c) {
     typedef void (*Sort)(void*,void*,void*);
-    Sort native_sort=(Sort)(game_base+0x083238f0u);
+    Sort native_sort=(Sort)(game_base+0x083291b0u);
     U first=(U)begin,last=(U)end;const char *reason=NULL;size_t count=0;
-    if(c->bad || compare!=(void*)(game_base+0x08353fe0u) || last<first || (last-first)%48 || (last-first)/48>1024)reason="invalid_context_or_vector";
+    if(c->bad || compare!=(void*)(game_base+0x083598a0u) || last<first || (last-first)%48 || (last-first)/48>1024)reason="invalid_context_or_vector";
     if(!reason)count=(last-first)/48;
     for(size_t i=0;!reason && i<count;i++) {
         U entry=first+i*48;void *coach=NULL;
@@ -395,14 +399,14 @@ static void car35_coordinator_sort(void *begin,void *end,void *compare,car35_Bui
 }
 __declspec(dllexport) void car35_sort_hook(void *begin,void *end,void *original_compare) {
     typedef void (*Sort)(void*,void*,void*);
-    Sort original=(Sort)(game_base+0x083238f0u);
+    Sort original=(Sort)(game_base+0x083291b0u);
     car35_BuildContext *c=(car35_BuildContext*)TlsGetValue(car35_tls_index);
     if(c && c->coordinator_enabled) {car35_coordinator_sort(begin,end,original_compare,c);return;}
     uintptr_t first=(uintptr_t)begin,last=(uintptr_t)end;
     const char *reason=NULL;size_t count=0;int fallback_count=0,fallback_min=0,fallback_max=0;
     if(!c || !c->merit_enabled)reason="merit_scope_disabled";
     else if(c->bad)reason="invalid_context";
-    else if(original_compare!=(void*)(game_base+0x08353fe0u))reason="unexpected_comparator";
+    else if(original_compare!=(void*)(game_base+0x083598a0u))reason="unexpected_comparator";
     else if(last<first)reason="reversed_vector";
     else if((last-first)%0x30)reason="invalid_vector_stride";
     else if((last-first)/0x30>1024)reason="candidate_limit";
@@ -483,7 +487,7 @@ __declspec(dllexport) int car35_length_hook(void *module,int kind,void **coach_r
     typedef int (*Length)(void*,int,void**,void**,int,unsigned char);
     uintptr_t caller=(uintptr_t)__builtin_return_address(0);
     car35_module_trace(module);
-    int original=((Length)(game_base+0x08344b50u))(module,kind,coach_ref,team_ref,destination,flag);
+    int original=((Length)(game_base+0x0834a410u))(module,kind,coach_ref,team_ref,destination,flag);
     void *coach=NULL,*team=NULL;int user=-1,status=-1,result=original;
     int valid=original>0 && kind>=0 && kind<=2 && destination>=0 && destination<=2 &&
         car35_local_read((uintptr_t)coach_ref,&coach,8) && coach && car35_record_field(coach,0,1,&user) &&
@@ -522,7 +526,7 @@ __declspec(dllexport) void car35_sign_hook(void *manager,void **team_ref,void **
     if(mode==1 && !promotion_ok)
         log_line("FAULT,CAR35_PROMOTION_INVARIANT,coach_row=%lu,source_role=%d,prestige=%d,minimum_Cplus,stop_and_retain_checkpoint",
             (unsigned long)car35_row(coach),source_role,prestige);
-    ((Sign)(game_base+0x085aeda0u))(manager,team_ref,offer_ref,flag);
+    ((Sign)(game_base+0x085b4640u))(manager,team_ref,offer_ref,flag);
     log_line("CAR35_SIGN_END sign_id=%ld coach_row=%lu role=%d team=%d length=%d remaining=%d salary=%d side=%d side_ok=%d",
       sign_id,(unsigned long)car35_row(coach),car35_get(coach,16,0),car35_get(coach,8,2),car35_get(coach,10,2),car35_get(coach,13,2),car35_get(coach,11,2),car35_get(coach,134,0),car35_eligible_side(car35_get(coach,16,0),car35_get(coach,134,0)));
     if(coach) {

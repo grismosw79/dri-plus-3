@@ -1,5 +1,6 @@
 /* Portal Test02. Native schema ordinals verified against supplied capture. */
 #include "portal_policy.h"
+#include "portal_jobs.h"
 #include "test34_diagnostics.h"
 #include "class34r2_plan.h"
 static void test29_class_invalidate(Rec team);
@@ -71,7 +72,7 @@ _Static_assert(sizeof(NativeEligibilityReason)==24 && offsetof(NativeEligibility
 static void native_eligibility_reason_release(NativeEligibilityReason *s) {
  if(s->data[15]&0x80) {
   U data=q((U)s);uint32_t capacity=*(uint32_t *)(s->data+12)&0x7fffffffU;
-  if(data)((void(*)(U*,U,U))(game_base+0x019ea6a0))(&s->allocator,data,(U)capacity+1);
+  if(data)((void(*)(U*,U,U))(game_base+0x019ee2f0))(&s->allocator,data,(U)capacity+1);
  }
 }
 static int native_eligibility_exception(EXCEPTION_POINTERS *p) {
@@ -94,7 +95,7 @@ static int native_recruit_eligible(U eval,Rec team,Rec recruit) {
   portal_fault("eligibility_manager_layout");return 0;
  }
  U desc=schema(recruit);
- unsigned char (*matches)(U,U)=(void*)(game_base+0x08059c60);
+ unsigned char (*matches)(U,U)=(void*)(game_base+0x0805f4c0);
  if(!matches(desc,player_type) && !matches(desc,recruit_type)) {
   portal_fault("eligibility_record_type");return 0;
  }
@@ -102,7 +103,7 @@ static int native_recruit_eligible(U eval,Rec team,Rec recruit) {
  Rec prev_eval=rc4_evaluating;rc4_evaluating=rc4_member(recruit)?recruit:0;
  __try {
   __try {
-   allowed=((unsigned char(*)(U,Rec*,Rec*,NativeEligibilityReason*))(game_base+0x0816b190))(manager,&team,&recruit,&reason)!=0;
+   allowed=((unsigned char(*)(U,Rec*,Rec*,NativeEligibilityReason*))(game_base+0x081709d0))(manager,&team,&recruit,&reason)!=0;
    if(hs34_trace_matches(team,recruit)) {
     if(allowed)memcpy(hs34_trace.native_reason,"ALLOWED",8);
     else {
@@ -135,7 +136,9 @@ static uint64_t portal_scope_generation;
 static __declspec(thread) uint64_t portal_callback_generation;
 static void portal29_budget_reset(void);
 static void hs_cleanup_step(const char *phase,int team,int recruit,int index);
+static void portal_nsd_hold_reset_locked(void);
 static void portal_ownership_clear_locked(void) {
+ portal_nsd_hold_reset_locked();
  hs_cleanup_step("ownership_budget_reset",-1,-1,-1);
  portal29_budget_reset();
  hs_cleanup_step("clear_ownership_index",-1,-1,-1);
@@ -214,7 +217,11 @@ static void portal_note_owner(Rec recruit,Rec team,U context,const char *site,in
  if(!franchise || !player || !portal_ownership_scope(franchise)) {
   release(franchise);release(player);portal_fault("signing_identity");return;
  }
- release(franchise);int ok=portal_store_owner(recruit,player,tid);release(player);
+ int ok=portal_store_owner(recruit,player,tid);
+ int captured=!ok || hard_commit || !strcmp(site,"ACADEMY_RETURN") ||
+              winner_nil_capture(franchise,recruit,player,team);
+ release(player);release(franchise);
+ if(!captured){portal_fault("winning_nil_capture");return;}
  if(!ok){portal_fault("signing_capacity");return;}
  hs28_nsd_reset();
  test29_class_invalidate(team); /* Accepted native path invalidates a prior source-capacity snapshot. */
@@ -343,6 +350,7 @@ static int portal_room_issue(PortalRoomIssue *issue,const char *source,int membe
  if(issue && !issue->source){issue->source=source;issue->member=member;}
  return 0;
 }
+#include "portal_scheme.inc"
 static int portal_players(PortalRoster *s,int rooms,Rec team,int ordinal,int returning,const PortalDepartures *d,PortalRoomIssue *issue) {
  const char *source=returning?"RETURNING_ROSTER":"INCOMING_ROSTER";
  Rec a=array_field(team,ordinal);if(!a)return portal_room_issue(issue,source,-1);
@@ -399,7 +407,7 @@ static int portal_roster_finish(PortalRoster *s,int step) {
  for(int j=0;j<s->count;j++) {
   PortalPlayer p=s->players[j];v->rating[j]=p.ovr;v->incoming[j]=p.portal;
   if(!p.portal)v->base_count++;
-  if(!p.portal && !p.develop)v->hs_count++;
+  if(!p.portal && !p.develop){v->hs_count++;dri_portal_note_hs(v,p.ovr);}
   if(p.ovr>s->best)s->best=p.ovr;
   if(p.portal && p.ovr>s->incoming_best)s->incoming_best=p.ovr;
   dri_qb_observe(v,p.ovr,p.ovr,p.qb_young && !p.portal,p.qb_priority);
@@ -438,7 +446,15 @@ static int portal_rosters_collect(PortalRoster *s,int rooms,Rec team,U context,i
   Rec group=pos<10?reference(cfg,5):(pos<19?reference(cfg,0):0);
   Rec parent=pos<19?group:cfg;
   Rec entry=parent?reference(parent,fields[pos]):0;
-  if(!entry){release(group);release(cfg);return portal_room_issue(issue,"SCHEME_POSITION",pos);}
+  if(!entry){
+   const char *source=parent?"SCHEME_POSITION":pos<10?"SCHEME_OFFENSE":"SCHEME_DEFENSE";
+   release(group);
+   int ideal[22],starters[22];
+   if(!portal_scheme_recover(team,context,ideal,starters,issue)){
+    release(cfg);return portal_room_issue(issue,source,pos);
+   }
+   r->ideal=ideal[pos];r->starters=starters[pos];continue;
+  }
   r->ideal=(int)scalar(entry,2,0x100);
   r->starters=(int)scalar(entry,4,0x100)+(int)scalar(entry,0,0x100);
   release(entry);release(group);
@@ -475,31 +491,17 @@ static int portal_quality_rooms(PortalQuality *projected,PortalQuality *current,
  if(ok)for(int p=0;p<POSITIONS;p++){
   projected[p]=rooms[p].projected;if(current)current[p]=rooms[p].quality;
  }
+ if(ok)dri_portal_refresh_budget(projected,rooms[0].prestige);
  if(ok && prestige)*prestige=rooms[0].prestige;
  HeapFree(GetProcessHeap(),0,rooms);return ok;
-}
-/* Opening/follower authorization deliberately bypasses ordinary attention
-   rules. It must still honor the R3 QB role guard, on a fresh complete room. */
-static int r3_qb_admission(Rec recruit,Rec team,U context,const char *site) {
- if(mode!=1 || faulted || !recruit || !team || !transfer_recruit(recruit) || scalar(recruit,9,0x108)>=5)return 0;
- Rec human=reference(team,407);if(human){release(human);return 0;}
- Rec p=reference(recruit,5);if(!p)return 7;
- int pos=(int)scalar(p,3,0x108),raw=(int)scalar(p,191,0x100);release(p);
- if(pos!=0)return 0;
- PortalRoster room;
- if(raw<0 || raw>99 || !portal_roster(&room,team,context,0)){portal_fault("R3_QB_admission_room");return 7;}
- int block=dri_qb_block(&room.projected,portal_projected_ovr(raw,portal_projection_step(context)),raw);
- if(block)log_line("R3_QB_ADMISSION_BLOCK,%s,%u,%u,%d,%d,%d,%d",site,scalar(team,383,0x100),row(recruit),raw,
-  room.projected.count?room.projected.rating[0]:0,room.projected.qb_young_leader,block);
- return block;
 }
 #include "hs15.inc"
 static int test29_hs_reserved(Rec team,U eval,int reserved[22]);
 static int portal29_admit(Rec team,Rec recruit,U eval,int verified_score);
 static U academy29_return_eval;
 static Rec academy29_return_destination(Rec recruit,U eval);
-/* Only the optional survey of existing funded offers supplies an issue.
-   All admission and signing callers keep the established failure behavior. */
+/* A caller that owns a comparison can preserve uncertainty until its decision
+   boundary. Keep the first data failure and the actual recruit being checked. */
 static int portal_room_unavailable(PortalRoomIssue *issue,int optional,const char *reason,
                                    const char *site,unsigned tid,unsigned rid,int pos) {
  if(faulted || mode<0)return 7;
@@ -509,7 +511,25 @@ static int portal_room_unavailable(PortalRoomIssue *issue,int optional,const cha
  portal_fault(reason);
  return 0;
 }
-static int portal_decision_checked(Rec recruit,Rec team,U context,const char *site,PortalRoomIssue *optional) {
+enum { PORTAL_PROJECTION_PENDING=23 };
+static int portal_weekly_projection_issue(PortalRoomIssue *issue,Rec recruit,Rec team,const char *site){
+ unsigned tid=scalar(team,383,0x100),rid=row(recruit);
+ if(portal_scheme_transient(issue->source)){
+  log_line("PORTAL_WEEKLY_PROJECTION_PENDING,%s,%u,%u,%u,%s,%d",site,tid,rid,issue->checked_rid,issue->source,issue->member);
+  return PORTAL_PROJECTION_PENDING;
+ }
+ log_line("RM18R22_PORTAL_PROJECTION_INVALID,%s,%u,%u,%u,%s,%d",site,tid,rid,issue->checked_rid,issue->source,issue->member);
+ portal_fault("role_projection");return 0;
+}
+typedef struct {const PortalQuality *rooms;int prestige,step;} PortalRoleProjection;
+/* The same complete projection feeds the regular, instant and deadline decisions.
+   One roster read covers all positions, including signed HS and hard commitments. */
+typedef struct {int role,rank,actual,stars,late,playing_time,projected_roster,coverage_starter,human;} PortalOfferRole;
+static unsigned portal_role_offer_merit(Rec recruit,Rec team,unsigned interest,const PortalOfferRole *role);
+static int portal_better_weekly_offer(Rec recruit,Rec team,U eval,const PortalOfferRole *own);
+static int portal_existing_placement(Rec recruit,Rec team,U eval,int stars);
+static int portal_projected_job_decision(Rec recruit,Rec team,U context,const char *site,PortalRoomIssue *optional,
+                                        PortalOfferRole *offer_role,const PortalRoleProjection *projected_rooms) {
  if(!recruit || !team || mode<0 || faulted || !transfer_recruit(recruit)) return 0;
  unsigned tid=scalar(team,383,0x100);
  if(tid>=138){portal_fault("candidate_team");return mode==1?7:0;}
@@ -528,41 +548,77 @@ static int portal_decision_checked(Rec recruit,Rec team,U context,const char *si
   return mode==1?blocked:0;
  }
  if(stage>=6)return 0; /* Published ownership is handled by cleanup, not reassigned. */
- Rec user=reference(team,407);if(user){release(user);return 0;}
+ Rec user=reference(team,407);int human=user!=0;release(user);
+ if(human && (!offer_role || strcmp(site,"NSD_OFFER")))return 0;
  Rec p=reference(recruit,5);if(!p){portal_fault("candidate_player");return 0;}
- int pos=(int)scalar(p,3,0x108),ovr=(int)scalar(p,191,0x100);release(p);
+ int pos=(int)scalar(p,3,0x108),ovr=(int)scalar(p,191,0x100),stars=(int)scalar(p,231,0x108);
+ int late=1+scalar(p,242,0x108)+(scalar(p,234,0x108)==3)>=4,playing_time=scalar(p,233,0x108)==9;
+ release(p);
  if(pos<0 || pos>=POSITIONS || ovr<0 || ovr>99){portal_fault("candidate_values");return 0;}
- PortalRoster s;
- PortalRoomIssue local={0},*issue=optional?optional:&local;
- if(!portal_rosters_collect(&s,1,team,context,pos,issue))
-  return portal_room_unavailable(issue,optional!=0,"roster_decode",site,tid,row(recruit),pos);
- int projected=portal_projected_ovr(ovr,portal_projection_step(context));
- if(faulted || mode<0)return 0;
- int reserved[22]={0};
- test29_hs_reserved(team,context,reserved);if(faulted)return 0;
- if(s.ideal>0 && (s.count>=s.ideal || reserved[pos]>0)) {
-  Hs15Snapshot hs;
-  if(!hs15_collect(&hs,team,context))
-   return portal_room_unavailable(issue,optional!=0,"team_budget_snapshot",site,tid,row(recruit),pos);
-  PortalQuality rooms[22];
-  if(!hs15_portal_rooms(&hs,rooms,s.prestige,portal_projection_step(context)))
-   return portal_room_unavailable(issue,optional!=0,"team_budget_rooms",site,tid,row(recruit),pos);
-  dri_portal_set_hs_reservations(rooms,reserved,s.prestige);
-  s.projected=rooms[pos];
+ PortalQuality rooms[22];PortalRoleProjection live;
+ if(!projected_rooms){
+  PortalRoomIssue local={0},*issue=optional?optional:&local;
+  Hs15Snapshot snapshot;
+  if(!hs15_collect_checked(&snapshot,team,context,issue) ||
+     !hs15_portal_rooms(&snapshot,rooms,snapshot.prestige,snapshot.projection_step)){
+   if(human && !optional)return 0;
+   portal_room_issue(issue,"ROLE_TEAM_ROOMS",pos);
+   return portal_room_unavailable(issue,optional!=0,"role_projection",site,tid,row(recruit),pos);
+  }
+  if(faulted || mode<0)return 0;
+  int reserved[22]={0};
+  if(!test29_hs_reserved(team,context,reserved) || faulted)return 0;
+  dri_portal_set_hs_reservations(rooms,reserved,snapshot.prestige);
+  live=(PortalRoleProjection){rooms,snapshot.prestige,snapshot.projection_step};
+  projected_rooms=&live;
  }
- int blocked=dri_quality_block_candidate(&s.projected,s.prestige,projected,ovr);
- log_line("PORTAL_ROLE,%s,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%s",site,scalar(team,383,0x100),row(recruit),pos,ovr,s.ideal,s.count,s.role,s.best,s.incoming_best,blocked,mode?"ACTIVE":"DIAGNOSTIC");
- return mode==1?blocked:0;
+ const PortalQuality *q=&projected_rooms->rooms[pos];
+ int prestige=projected_rooms->prestige,projected=portal_projected_ovr(ovr,projected_rooms->step);
+ DriPortalJob job={0};int actual=dri_job_role_rank(q,projected);
+ int blocked=dri_quality_block_candidate(q,prestige,projected,ovr);
+ int normal=dri_next_job(q,prestige,&job) && dri_job_fits(&job,projected);
+ int placement=0;
+ if(!human && !blocked && !normal){
+  int access=portal_existing_placement(recruit,team,context,stars);
+  placement=dri_placement_for(q,prestige,projected,ovr,access,&job);
+  if(!placement)blocked=21;
+ }
+ if(offer_role){
+  int rank=human || !job.rank?actual:job.rank;
+  /* A player can compete one seat above the recruiting pitch. */
+  if(rank>actual && rank>1)rank--;
+  if(rank<actual)rank=actual;
+  *offer_role=(PortalOfferRole){dri_job_role(q,rank),job.rank,actual,stars,late,playing_time,q->job_team_count,placement==PORTAL_COVER_STARTER,human};
+ }
+ if(!human)log_line("PORTAL_ROLE,%s,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%s",site,tid,row(recruit),pos,ovr,
+  q->ideal,q->count,q->starters && q->starters<=q->count?q->rating[q->starters-1]:0,
+  q->count?q->rating[0]:0,q->incoming_best,blocked,mode?"ACTIVE":"DIAGNOSTIC");
+ return !human && mode==1?blocked:0;
+}
+static int portal_job_decision(Rec recruit,Rec team,U context,const char *site,PortalRoomIssue *optional,PortalOfferRole *role) {
+ return portal_projected_job_decision(recruit,team,context,site,optional,role,0);
+}
+static int portal_decision_checked(Rec recruit,Rec team,U context,const char *site,PortalRoomIssue *optional) {
+ return portal_job_decision(recruit,team,context,site,optional,0);
+}
+static int r3_qb_admission(Rec recruit,Rec team,U context,const char *site) {
+ if(mode!=1 || faulted || !recruit || !team || !transfer_recruit(recruit) || scalar(recruit,9,0x108)>=5)return 0;
+ PortalRoomIssue issue={0};
+ int result=portal_job_decision(recruit,team,context,site,&issue,0);
+ return issue.source && !faulted?portal_weekly_projection_issue(&issue,recruit,team,site):result;
 }
 static int portal_decision(Rec recruit,Rec team,U context,const char *site) {
  return portal_decision_checked(recruit,team,context,site,0);
 }
-static int portal_commitment_block(Rec recruit,Rec team,U context,const char *site);
+static int portal_commitment_block_checked(Rec recruit,Rec team,U context,const char *site,PortalRoomIssue *optional);
+static int test29r1_capacity_block_checked(Rec recruit,Rec team,U context,const char *site,PortalRoomIssue *optional);
 static int hs28_commit_block(Rec recruit,Rec team,U context,const char *site);
 static void hs28_note(Rec recruit,Rec team);
 static int hs29_stage_block(Rec recruit,U eval,unsigned next,Wrap *transition);
 static int test29r1_capacity_block(Rec recruit,Rec team,U eval,const char *site);
 static int test29r2_portal_committable(Rec recruit,Rec team,U eval,const char *site);
+static int test29r2_portal_committable_checked(Rec recruit,Rec team,U eval,const char *site,PortalRoomIssue *optional);
+static int r2_portal_live_checked(Rec recruit,Rec team,U eval,PortalRoomIssue *issue);
 static int cpu_recruit_decision(Rec recruit,Rec team,U context,const char *site,int accepting) {
  if(!recruit || !team || !context || faulted || mode<0)return 0;
  if(accepting) {
@@ -570,11 +626,18 @@ static int cpu_recruit_decision(Rec recruit,Rec team,U context,const char *site,
   if(faulted || mode<0)return 0;
   if(known)return blocked;
  }
- int blocked=transfer_recruit(recruit)?portal_decision(recruit,team,context,site):
+ PortalOfferRole role={0};int weekly=accepting && !strcmp(site,"WEEKLY");
+ int signing=accepting && !strncmp(site,"SIGN_",5);
+ int portal=transfer_recruit(recruit);
+ PortalRoomIssue issue={0};
+ PortalRoomIssue *comparison=portal && (weekly || (accepting && !strcmp(site,"INSTANT")))?&issue:0;
+ int blocked=portal?portal_job_decision(recruit,team,context,site,comparison,(weekly || signing)?&role:0):
         hs15_decision(recruit,team,context,site,accepting);
- if(!blocked && accepting && transfer_recruit(recruit))blocked=portal_commitment_block(recruit,team,context,site);
+ if(!blocked && accepting && portal)blocked=portal_commitment_block_checked(recruit,team,context,signing && role.coverage_starter?"SIGN_COVER_STARTER":site,comparison);
  if(!blocked && accepting && hs15_is_recruit(recruit))blocked=hs28_commit_block(recruit,team,context,site);
- if(!blocked && accepting)blocked=test29r1_capacity_block(recruit,team,context,site);
+ if(!blocked && accepting && !issue.source)blocked=test29r1_capacity_block_checked(recruit,team,context,site,comparison);
+ if(issue.source && !faulted)blocked=portal_weekly_projection_issue(&issue,recruit,team,site);
+ if(!blocked && weekly && role.role>1)blocked=portal_better_weekly_offer(recruit,team,context,&role);
  /* A helper may disable the runtime while decoding its inputs. Its error
     result is not a native recruiting veto, even if it captured active mode
     before the failure. Every caller must preserve native behavior then. */
@@ -601,7 +664,7 @@ int DriOnPortalStars(Registers *r) {
   if(!mode)return 0;
   U t=q((U)p+0x10),f=field(schema(p),231);
   ((void(*)(U,uint32_t,U,int))q(q(t)+0x148))(t,row(p),f,star);
-  ((void(*)(U))(game_base+0x080595e0))(t);
+  ((void(*)(U))(game_base+0x0805ee40))(t);
   if(scalar(p,231,0x108)!=(unsigned)star){portal_fault("star_write");return 0;}
   return 1;
  } __except(fail_exception("portal_stars",GetExceptionCode())){return 0;}
@@ -667,23 +730,85 @@ void DriOnBulkOwnership(Registers *r) {
   portal_note_signing((Rec)q(r->rbp-0x19),(Rec)r->r12,r->r13,"SIGN_BULK");
  } __except(fail_exception("bulk_signing_owner",GetExceptionCode())){}
 }
+/* IC1: 08156380 receives RecruitingManager in RCX, saved at rbp+0x67.
+   It is NOT RecruitingEval: their Franchise references are fields 5 and 6,
+   and their native members also differ. Acquire the current RcEv interface
+   through that manager's dynasty; never retain it beyond this callback.
+   The designated opening path already owns a live evaluator for this call. */
+static Rec portal_instant_eval(U manager,Rec recruit,Rec team,int *designated) {
+ *designated=0;
+ if(!manager)return 0;
+ if(t36_active_eval && t36_designated && t36_destination &&
+    portal_same_record(recruit,t36_designated) && portal_same_record(team,t36_destination) &&
+    q(t36_active_eval+0xc8)==manager) {
+  Rec eval=(Rec)t36_active_eval;
+  ((void(*)(Rec))vfunc(eval,0))(eval);
+  *designated=1;return eval;
+ }
+ Rec franchise=0,eval=0;
+ __try {franchise=context_ref(manager,5);eval=t36_current_eval(franchise,manager);}
+ __finally {release(franchise);}
+ return eval;
+}
+/* Preserve the monitor-compatible FAULT row and capture the exact instruction
+   if any instant-commit failure remains in live testing. */
+static int portal_instant_exception(const char *where,EXCEPTION_POINTERS *p,int phase,U recruit,U team,U context,U frame) {
+ EXCEPTION_RECORD *e=p?p->ExceptionRecord:0;CONTEXT *c=p?p->ContextRecord:0;
+ log_line("INSTANT_EXCEPTION phase=%d code=0x%08lx instruction=0x%llx game_base=0x%llx dll_base=0x%llx access=%llu address=0x%llx recruit=0x%llx team=0x%llx eval=0x%llx frame=0x%llx",
+  phase,e?(unsigned long)e->ExceptionCode:0,(unsigned long long)(e?(U)e->ExceptionAddress:0),
+  (unsigned long long)game_base,(unsigned long long)(U)self_module,
+  (unsigned long long)(e&&e->NumberParameters>0?e->ExceptionInformation[0]:0),
+  (unsigned long long)(e&&e->NumberParameters>1?e->ExceptionInformation[1]:0),
+  (unsigned long long)recruit,(unsigned long long)team,(unsigned long long)context,(unsigned long long)frame);
+ if(c)log_line("INSTANT_EXCEPTION_REGISTERS rip=0x%llx rsp=0x%llx rbp=0x%llx rax=0x%llx rbx=0x%llx rcx=0x%llx rdx=0x%llx rsi=0x%llx rdi=0x%llx r8=0x%llx r9=0x%llx r10=0x%llx r11=0x%llx r12=0x%llx r13=0x%llx r14=0x%llx r15=0x%llx",
+  (unsigned long long)c->Rip,(unsigned long long)c->Rsp,(unsigned long long)c->Rbp,
+  (unsigned long long)c->Rax,(unsigned long long)c->Rbx,(unsigned long long)c->Rcx,
+  (unsigned long long)c->Rdx,(unsigned long long)c->Rsi,(unsigned long long)c->Rdi,
+  (unsigned long long)c->R8,(unsigned long long)c->R9,(unsigned long long)c->R10,
+  (unsigned long long)c->R11,(unsigned long long)c->R12,(unsigned long long)c->R13,
+  (unsigned long long)c->R14,(unsigned long long)c->R15);
+ return fail_exception(where,e?e->ExceptionCode:0);
+}
+#ifdef DRI_EMULATION_TEST
+__declspec(dllexport) int DriTestIC1Exception(EXCEPTION_POINTERS *p,int phase) {
+ return portal_instant_exception("portal_instant",p,phase,0x11110000u,0x22220000u,0x33330000u,0x44440000u);
+}
+#endif
 int DriOnPortalInstant(Registers *r) {
  if(mode<0 || faulted)return 0;
+ volatile int phase=0;volatile U trace_recruit=0,trace_team=0,trace_context=0,trace_frame=0;
+ Rec held_eval=0;
  __try {
-  Rec recruit=(Rec)q(r->rbp-0x41),team=(Rec)q(q(r->rbp+0x77));U context=q(r->rbp+0x67);
-  int designated=t36_designated && t36_active_eval && portal_same_record(recruit,t36_designated) && portal_same_record(team,t36_destination);
-  if(designated)context=t36_active_eval;
+  __try {
+  phase=1;trace_frame=r->rbp;trace_recruit=q(r->rbp-0x41);
+  phase=2;U team_ref=q(r->rbp+0x77);
+  phase=3;trace_team=q(team_ref);
+  phase=4;U manager=q(r->rbp+0x67);
+  Rec recruit=(Rec)trace_recruit,team=(Rec)trace_team;
+  phase=5;int designated=0;held_eval=portal_instant_eval(manager,recruit,team,&designated);
+  U context=(U)held_eval;trace_context=context;
+  log_line("INSTANT_ENTER recruit=0x%llx team=0x%llx eval=0x%llx frame=0x%llx manager=0x%llx designated=%d",
+   (unsigned long long)trace_recruit,(unsigned long long)trace_team,
+   (unsigned long long)trace_context,(unsigned long long)trace_frame,(unsigned long long)manager,designated);
+  if(!context){portal_fault("instant_current_evaluator");return 0;}
+  phase=6;
   int blocked=designated?r3_qb_admission(recruit,team,context,"OPENING_INSTANT"):cpu_recruit_decision(recruit,team,context,"INSTANT",1);
+  phase=7;
   if(faulted || mode<0)return 0;
   if(!blocked && transfer_recruit(recruit)) {
+   phase=8;
    int offer=portal_active_offer(recruit,team);
    if(offer<0){portal_fault("instant_offer");return 0;}
    if(offer<=0 && mode==1)blocked=7;
   }
-  if(!blocked){portal_note_owner(recruit,team,context,"INSTANT",1);hs28_note(recruit,team);}
+  if(!blocked){phase=9;portal_note_owner(recruit,team,context,"INSTANT",1);phase=10;hs28_note(recruit,team);}
+  phase=11;
+  log_line("INSTANT_EXIT recruit=0x%llx team=0x%llx blocked=%d returned=%d mode=%ld faulted=%ld",
+   (unsigned long long)trace_recruit,(unsigned long long)trace_team,blocked,!faulted&&mode==1?blocked:0,mode,faulted);
   return !faulted && mode==1?blocked:0;
+  } __finally {release(held_eval);}
  }
- __except(fail_exception("portal_instant",GetExceptionCode())){return 0;}
+ __except(portal_instant_exception("portal_instant",GetExceptionInformation(),phase,trace_recruit,trace_team,trace_context,trace_frame)){return 0;}
 }
 /* Before native NSD inserts a soft commitment into its destination map. */
 int DriOnPortalBulkGuard(Registers *r) {
@@ -755,7 +880,7 @@ static void portal_prune(Rec team,U eval) {
   /* Recheck after decoding: a fault must never become a destructive removal. */
   if(blocked && !faulted && mode==1) {
    U candidate[6]={(U)recruit,0,0,0,0,0};
-   int rc=((int(*)(U,Rec*,void*))(game_base+0x081a7b10))(q(eval+0xc8),&team,candidate);
+   int rc=((int(*)(U,Rec*,void*))(game_base+0x081ad3a0))(q(eval+0xc8),&team,candidate);
    log_line("PORTAL_DROP,%u,%u,%d",scalar(team,383,0x100),row(recruit),rc);
    if(rc)portal_fault("native_remove");
   }

@@ -11,17 +11,17 @@ typedef struct {
  U table;uint32_t rid;int pos,raw_ovr,stars,best_score;
  Market29Pressure pressure;
  int16_t forecast_board[138],forecast_retained[138];
- int forecast_rejected[7],forecast_fit;
+ int forecast_rejected[7],forecast_fit,cover_index,cover_team,pool_index;
  uint64_t recovery_primary[3],recovery_attempted[3],recovery_executed[3];
  unsigned char pursuit_percent[138]; /* H3 diagnostic/priority metadata only */
 } Market29PortalRecruit;
 typedef struct {
- Rec team;PortalChoice *pool;int n,capacity,remaining,prestige;
+ Rec team;PortalChoice *pool;int n,capacity,remaining,prestige,board_count,cover_hours;
  PortalQuality rooms[22];
  U native_cache[67];
 } Market29PortalSchool;
 static struct {
- int ready,building,reconciling,count,rounds;U eval;
+ int ready,building,reconciling,count,rounds,cover_count,cover_order[MARKET29_PORTAL_LIMIT];U eval;
  Hs28TeamPlan scope;int hash[MARKET29_PORTAL_HASH];
  Market29PortalRecruit recruits[MARKET29_PORTAL_LIMIT];
 } market29_portal;
@@ -52,8 +52,8 @@ static int market29_portal_sum(const uint64_t bits[3],unsigned own) {
 static int market29_portal_school_cache(Rec team,U eval,U cache[67]) {
  U scorer=q(eval+0xf8);if(!scorer)return 0;
  memset(cache,0,67*sizeof(U));
- ((void(*)(U*))(game_base+0x08142690))(cache);
- ((void(*)(U,Rec*,U*))(game_base+0x0815c640))(scorer,&team,cache);
+ ((void(*)(U*))(game_base+0x08147ef0))(cache);
+ ((void(*)(U,Rec*,U*))(game_base+0x08161e80))(scorer,&team,cache);
  U start=(U)cache;
  return q(start)==start+0x18 && q(start+0xa8)==start+0xc0 && q(start+0x150)==start+0x168;
 }
@@ -73,9 +73,9 @@ static int market29_portal_score_week(Rec recruit,Rec team,U eval,U *cache,int w
  if(!season || week<0 || week>100){release(season);return 0;}
  unsigned type=scalar(season,5,0x108);if(type>6){release(season);return 0;}
  Wrap sw=wrap(season);
- int calendar=((int(*)(Wrap*,unsigned,int))(game_base+0x085dac00))(&sw,type,week);
+ int calendar=((int(*)(Wrap*,unsigned,int))(game_base+0x085e04a0))(&sw,type,week);
  release(season);if(calendar<0 || calendar>100)return 0;
- ((void(*)(U,unsigned char,unsigned char,Rec*,U*,void*,int))(game_base+0x081858a0))
+ ((void(*)(U,unsigned char,unsigned char,Rec*,U*,void*,int))(game_base+0x0818b130))
   (scorer,(unsigned char)(transfer_recruit(recruit)!=0),(unsigned char)flag,&team,cache,&candidate,calendar);
  if(candidate.rec!=(U)recruit)return 0;
  *out=candidate.values[8];return 1;
@@ -106,7 +106,7 @@ static int market29_portal_admission_block(Rec recruit,Rec team,U eval) {
 }
 static void market29_portal_apply(PortalChoice *pool,int n,Rec team,U eval,const PortalQuality rooms[22],int prestige) {
  for(int i=0;i<n;i++) {
-  PortalChoice *p=&pool[i];p->crowd_penalty=p->crowd_defer=p->crowd_admitted=p->coverage_priority=0;
+  PortalChoice *p=&pool[i];p->crowd_penalty=p->crowd_defer=p->crowd_admitted=p->coverage_priority=p->cover_nominee=0;
   p->backup_penalty=p->market_known=p->market_planned=p->market_primary=p->market_protected=0;
  }
  if((!market29_portal.ready && !market29_portal.reconciling) || !market29_portal_scope(team,eval))return;
@@ -117,17 +117,20 @@ static void market29_portal_apply(PortalChoice *pool,int n,Rec team,U eval,const
     dri_quality_block_candidate(&rooms[p->pos],prestige,p->ovr,p->raw_ovr))continue;
   Market29PortalRecruit *m=market29_portal_find(q(p->rec+0x10),p->rid);if(!m)continue;
   p->market_protected=market29_has(m->pressure.protected_offer,tid);
+  p->placement=m->stars>=2 && m->stars<=4 && market29_has(m->pressure.active,tid) &&
+   !market29_portal_sum(m->pressure.firm,tid);
   p->market_known=market29_portal.ready;
   p->market_planned=market29_has(m->pressure.planned,tid);
   p->market_primary=market29_has(m->pressure.primary,tid);
   /* At most two globally nominated recovery partners compete for a real
      opening. Zero firm destinations never promotes every school at once. */
   p->coverage_priority=market29_has(m->recovery_primary,tid);
+  if(m->cover_team==(int)tid+1){p->placement=2;p->coverage_priority=p->cover_nominee=1;}
   if(p->market_protected)continue;
   if((market29_portal.ready && !market29_has(m->pressure.hard_authorized,tid)) ||
      (market29_portal.reconciling && market29_has(m->pressure.hard_rejected,tid))) {
    p->market_known=1;p->market_planned=p->market_primary=p->coverage_priority=0;
-   p->crowd_penalty=p->backup_penalty=100;p->crowd_defer=1;continue;
+   p->placement=p->cover_nominee=0;p->crowd_penalty=p->backup_penalty=100;p->crowd_defer=1;continue;
   }
   int pressure=market29_primary_pressure(&m->pressure,tid);
   int rejected=market29_has(m->pressure.rejected,tid);
@@ -222,6 +225,7 @@ static void market29_portal_propose(Market29PortalSchool *s,U eval) {
   if(p->round==1)market29_bit(m->pressure.primary,tid,1);
  }
 }
+#include "portal_coverage_market.inc"
 static int market29_portal_existing(Rec team,unsigned tid) {
  Rec board=board_array(team);if(!board)return 0;
  U n=array_count(board);if(n>MAX_BOARD){release(board);return 0;}
@@ -273,7 +277,7 @@ static void market29_portal_begin(U eval) {
  Rec probe=teams && array_count(teams)?array_at(teams,0):0;
  if(probe && market29_portal.ready && market29_portal_scope(probe,eval)){release(probe);release(list);release(teams);return;}
  uint64_t phase_start=test29_clock_ms();
- market29_portal.ready=0;market29_portal.building=1;market29_portal.eval=eval;market29_portal.count=0;
+ market29_portal.ready=0;market29_portal.building=1;market29_portal.eval=eval;market29_portal.count=0;market29_portal.cover_count=0;
  memset(market29_portal.hash,0,sizeof(market29_portal.hash));
  Rec *held=0;Market29PortalSchool *schools=0;PortalChoice *pool=0;int retained=0,complete=0;
  if(!probe || !hs28_scope(&market29_portal.scope,probe,eval) || !list || !teams ||
@@ -295,7 +299,7 @@ static void market29_portal_begin(U eval) {
   m->table=q((U)r+0x10);m->rid=row(r);
   T36PortalRetry *previous=t36_retry_slot(m,0);
   if(previous && previous->week+1==week)memcpy(m->recovery_attempted,previous->failed,sizeof(m->recovery_attempted));
-  m->pos=pos;m->raw_ovr=ovr;m->stars=stars;held[retained++]=r;
+  m->pool_index=(int)i;m->pos=pos;m->raw_ovr=ovr;m->stars=stars;held[retained++]=r;
   unsigned h=(unsigned)((m->table>>4)^((U)m->rid*2654435761u))&(MARKET29_PORTAL_HASH-1);
   while(market29_portal.hash[h])h=(h+1)&(MARKET29_PORTAL_HASH-1);
   market29_portal.hash[h]=++market29_portal.count;
@@ -307,8 +311,10 @@ static void market29_portal_begin(U eval) {
   if(skip){release(team);continue;}
   Market29PortalSchool *s=&schools[tid];s->team=team;
   if(!market29_portal_existing(team,tid))goto done;
-  Rec budget=reference(team,224);unsigned assigned=budget?scalar(budget,1,0x100):0,total=budget?scalar(budget,3,0x100):0;release(budget);
+  Rec budget=reference(team,224);unsigned assigned=budget?scalar(budget,1,0x100):0,total=budget?scalar(budget,3,0x100):0;
+  unsigned processed=budget?scalar(budget,2,0x100):0;release(budget);
   if(total>100000 || assigned>total)goto done;s->remaining=(int)(total-assigned);
+  s->cover_hours=processed<=total-assigned?(int)(total-assigned-processed):0;
   /* Zero total and zero assigned hours cannot support either an allocated
      productive offer or a new affordable proposal. */
   if(!total){release(s->team);s->team=0;continue;}
@@ -328,7 +334,7 @@ static void market29_portal_begin(U eval) {
    if(!transfer_recruit(r) || scalar(r,9,0x108)>=5)fixed++;
    release(r);targets[target_count++]=target;
   }
-  release(board);s->capacity=50-fixed;if(s->capacity<0)s->capacity=0;
+  release(board);s->board_count=target_count;s->capacity=50-fixed;if(s->capacity<0)s->capacity=0;
   int n=0,ok=1;
   for(int i=0;i<retained && ok;i++) {
    Rec r=held[i];Market29PortalRecruit *m=&market29_portal.recruits[i];Rec target=0;
@@ -367,7 +373,9 @@ static void market29_portal_begin(U eval) {
    if(p->existing && p->offered) {
     market29_bit(m->pressure.protected_offer,tid,1);
     unsigned actions=0,hours=test31_productive_allocated(target,team,eval,&actions);
-    if(actual_valid && hours>0 && hours<=assigned)market29_bit(m->pressure.active,tid,1);
+    if(actual_valid && hours>0 && hours<=assigned){
+     market29_bit(m->pressure.active,tid,1);p->placement=m->stars>=2 && m->stars<=4;
+    }
    }
    n++;
   }
@@ -383,6 +391,7 @@ static void market29_portal_begin(U eval) {
   market29_portal_propose(s,eval);
  }
  if(faulted)goto done;
+ portal_cover_forecast(schools,eval,week);
  market29_portal.reconciling=1;int proposals_changed=1,last_rejections=0;
  for(market29_portal.rounds=0;market29_portal.rounds<MARKET29_ROUNDS && !faulted;market29_portal.rounds++) {
   market29_portal_seed_recovery(schools,held);

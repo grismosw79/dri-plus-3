@@ -186,7 +186,7 @@ void DriOnPortalScore(Registers *r) {
  if(mode<0 || faulted)return;
  __try {
   U sp=(U)(r+1),caller=q(sp+0x88);
-  if(caller!=game_base+0x0818c2e2 && caller!=game_base+0x0817345a)return;
+  if(caller!=game_base+0x08191b72 && caller!=game_base+0x08178c9a)return;
   PortalCache *c=portal_cache(0);if(!c || (!c->valid && !c->hs_valid))return;
   U tr=q(sp+0xa8);if(!tr || q(tr)!=c->team)return;
   Rec recruit=(Rec)q(r->r15);if(!recruit)return;
@@ -195,7 +195,7 @@ void DriOnPortalScore(Registers *r) {
      universal action preflight also enforces the same frozen authorization;
      reweighting a formed vector to minimum1 cannot implement a hard cap. */
   if(hs15_is_recruit(recruit)) {
-   if(mode==1 && caller==game_base+0x0817345a && scalar(recruit,9,0x108)<5 &&
+   if(mode==1 && caller==game_base+0x08178c9a && scalar(recruit,9,0x108)<5 &&
       hs32_admission_block(recruit,(Rec)c->team,c->eval)) {
     r->r14=(U)(-(int64_t)(int32_t)r->r12);
     log_line("TEST30_HS_FUNDING_VETO,%u,%u,BEFORE_NATIVE_STAGE_TOTALS",scalar((Rec)c->team,383,0x100),row(recruit));
@@ -212,14 +212,14 @@ void DriOnPortalScore(Registers *r) {
   /* R2 new-entry authorization precedes native funding-vector formation.
      Keep the native base intact in the ledger; only the selection result is
      zero. No formed stage total, budget, action, or existing offer is edited. */
-  if(!reason && caller==game_base+0x0817345a && market29_portal_admission_block(recruit,(Rec)c->team,c->eval))reason=6;
+  if(!reason && caller==game_base+0x08178c9a && market29_portal_admission_block(recruit,(Rec)c->team,c->eval))reason=6;
   int bonus=base>0?dri_quality_bonus_candidate(&c->rooms[pos],c->prestige,projected,ovr,&rank):0;
   int score=reason?0:base+bonus;
   if(ovr>=80)log_line("R2_NATIVE_BASE,%u,%u,%s,%d,%d,%d",c->tid,row(recruit),
-    caller==game_base+0x0818c2e2?"NEW_BOARD":"RETAINED",base,rank,reason);
+    caller==game_base+0x08191b72?"NEW_BOARD":"RETAINED",base,rank,reason);
   if(log30_deep && (base>0 || ovr>=80))
    log_line("PORTAL_SCORE,%d,%u,%d,%d,%d,%d,%d,%d,%d,%s",c->tid,row(recruit),pos,ovr,base,bonus,score,rank,reason,mode?"ACTIVE":"DIAGNOSTIC");
-  if(caller==game_base+0x0818c2e2) {
+  if(caller==game_base+0x08191b72) {
    PortalScore *s=portal_score_entry(c,(U)recruit,1);if(!s)return;
    int role=base>0 && score>0?dri_portal_role_candidate(&c->rooms[pos],c->prestige,projected,ovr):0;
    if(base>0 && score>=1000000){portal_fault("priority_score_range");return;}
@@ -235,7 +235,7 @@ void DriOnPortalScore(Registers *r) {
   /* The shortlist route may encode its return value. Funding receives the
      original restored total, retained here together with its exact base. */
   if(mode==1) {
-   PortalScore *s=caller==game_base+0x0818c2e2?portal_score_entry(c,(U)recruit,0):0;
+   PortalScore *s=caller==game_base+0x08191b72?portal_score_entry(c,(U)recruit,0):0;
    portal_funding_store(c->funding,c->eval,c->team,c->funding_generation,(U)recruit,base,s?s->score:score);
   }
   if(mode==1 && base>0)r->r14=(U)(int64_t)(score-(int32_t)r->r12);
@@ -402,7 +402,7 @@ void DriOnPortalAllocate(Registers *r) {
   if(!portal_board_races(pool,n,(Rec)c->team,c->eval)){portal_fault("allocation_race");goto cleanup;}
   market29_portal_apply(pool,n,(Rec)c->team,c->eval,c->rooms,c->prestige);if(faulted)goto cleanup;
   dri_portal_order(pool,n,available,c->rooms,c->prestige);
-  portal_commit_plan_store(pool,n,(Rec)c->team,c->eval,"BOARD");
+  portal_commit_plan_store(pool,n,(Rec)c->team,c->eval,"BOARD",c->rooms);
   /* Plan all operations before mutating either vector. Main-vector reordering
      is a permutation: references and all score components remain owned once. */
   U written=0;int chosen=0,retained=0,chosen_role[4]={0};
@@ -468,10 +468,14 @@ void DriOnPortalSelect(Registers *r) {
   U context=q(r->rbp+0x67),rr=q(r->rbp+0x77);
   if(!rr)return;
   Rec recruit=(Rec)q(rr),team=(Rec)q(r->rbp-0x39);
-  int blocked=cpu_recruit_decision(recruit,team,context,"SELECT_LIST",1);
   U caller=q(r->rbp+0x5f);
-  if(mode==1 && !faulted && recruit && scalar(recruit,2,0x108)<=7 && scalar(recruit,9,0x108)<5 &&
-     (caller==game_base+0x081b592f || caller==game_base+0x081b462b)) {
+  int deadline=mode==1 && !faulted && recruit && scalar(recruit,2,0x108)<=7 && scalar(recruit,9,0x108)<5 &&
+     (caller==game_base+0x081bb1bf || caller==game_base+0x081b9ebb);
+  /* The deadline comparison checks all the same portal gates. Its answer
+     already replaced SELECT_LIST, which used to perform a second mandatory read. */
+  int blocked=0;
+  if(!deadline || !transfer_recruit(recruit))blocked=cpu_recruit_decision(recruit,team,context,"SELECT_LIST",1);
+  if(deadline && !faulted){
    Rec winner=portal_nsd_winner(recruit,context,0);
    if(!faulted)blocked=!winner || !portal_same_record(winner,team);
    release(winner);
@@ -486,7 +490,7 @@ int DriOnPortalFallbackStart(Registers *r) {
   c->fallback_context=r->rcx;c->fallback_frame=r->rbp;
   U sp=(U)(r+1);
   U caller=q(sp+0x108);
-  if(mode==1 && r->r8 && r->rdx && (caller==game_base+0x081b595a || caller==game_base+0x081b4662)) {
+  if(mode==1 && r->r8 && r->rdx && (caller==game_base+0x081bb1ea || caller==game_base+0x081b9ef2)) {
    Rec recruit=(Rec)q(r->r8);
    if(recruit && scalar(recruit,2,0x108)<=7 && scalar(recruit,9,0x108)<5) {
     Rec winner=portal_nsd_winner(recruit,r->rcx,1);

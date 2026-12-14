@@ -17,7 +17,9 @@ static int car35_promotion_source_role(int current,int previous) {
 }
 static int car35_promotion_grade_at_floor(int destination,int current,int previous,int grade,int floor) {
     int source=car35_promotion_source_role(current,previous);
-    if(floor<6 || floor>8)floor=6;
+    /* HC1: automatic vacant-CPU recovery may exhaust the complete graded
+       free-agent pool. Ordinary searches/reconstruction still pass six. */
+    if(floor<6 || floor>12)floor=6;
     return destination!=0 || (source!=1 && source!=2) || (grade>=0 && grade<=floor);
 }
 static int car35_promotion_grade_allowed(int destination,int current,int previous,int grade) {

@@ -1,20 +1,26 @@
-# Source preparation checks — November 20, 2026
+# DRI+ 3.1 verification
 
-| Check | Result |
+The shared source builds the December 10 targets for Football Mod Manager 3.1.0.4 and Frosty / MMC 3.1.0.3. The two entry points use the same DRI+ gameplay code. The FBMM build selects its session host with `DRI_FBMM`. The Frosty target keeps the original launcher entry point and data directory.
+
+## Results
+
+| Check | Observed result |
 | --- | --- |
-| Complete release archive SHA-256 | Matches the recorded November 19 T3 release |
-| Nested source archive SHA-256 | Matches `71798fda7b36d6d7c1f758e9efb50f60db4713917767f17fdd421a959590ca97` |
-| Imported source fidelity | 500 of 501 imported code files match their source-archive bytes; one comment attribution was sanitized with executable code unchanged |
-| Quoted production include dependencies | No missing local includes found in production C/header/include/assembly files |
-| Exact executable identity cases | 138 passed |
-| Release monitor with Win32 mocks | 76 scenarios passed, plus malformed/identity code checks |
-| Roster policy regression | 17 suites passed |
-| Specialist-room checks | Passed placement, rollback, coverage, scope and repeated-quote recovery cases |
+| Shared FBMM build | Zig 0.13.0 produced a Windows x64 DLL. All seven PE sections matched the release. The only file differences were in the build timestamp. |
+| Shared Frosty build | The Windows x64 DLL and monitor compiled. Payload hashes were synchronized in a separate test checkout. |
+| Portable test runner | All 10 programs passed. These include 272 game identity checks, 77 monitor scenarios and 49 FBMM startup and monitoring scenarios. |
+| Managed Frosty tests | 28 startup checks and 40 packaged release checks passed using the RC3 stubs and .NET Framework 4.6.2 references. |
+| Extended checks | The 17 existing checks plus the FBMM session suite passed with local test data. The portable runner covers the subset that needs no private fixtures. |
+| Package check | The tested T1 and public FBMM ZIPs are byte-identical. Each contains exactly one native DLL. |
+| FBMM package services | Versions 0.1.842 and 0.1.890 accepted the release, retained the enabled flag after reload, detected a duplicate and preserved the enabled flag on replacement. |
+| December captures | All 778 offline checks matched each of the EA and Steam captures, including 49 field tables. |
 
-The portable checks used GCC on Linux with assertions enabled. Compilation emitted existing indentation and initializer warnings in the imported source; it completed successfully. Source formatting was preserved instead of making unrelated changes during repository preparation.
+The portable FBMM tests model Windows calls and the game's initialization result. The package tests ran in isolated directories using the released manager components. Neither test starts College Football 27.
 
-A scan for common credential markers and personal email/local-user paths found no matches in the imported source archive's text files. This is a limited preparation check, not a comprehensive security audit. Binary captures, save-derived fixture data, compiled payloads, old logs and unrelated release-packaging scripts were excluded by the source selection.
+## Live checks still needed
 
-No new native DLL build, managed plugin build, Windows launch, mod-combination run or live dynasty simulation was performed in this preparation. Earlier T3 results are identified separately in `CURRENT-RELEASE.md`. No open gameplay issue has been fixed as part of this source-sharing work.
+A successful FBMM retry was reported after updating the manager. The specific manager version and storefront for that retry are unconfirmed. On each storefront, use a backup of a prepared offline dynasty. Check Ready, the recruiting board, the roster, a weekly advance, a separate save and reload, then offseason transitions. Record the version and mod order with any failure.
 
-The privacy pass removed the prior account name and personal name from repository documentation and one source comment. The source-comment change was verified against the original: no text outside that comment changed. The package contains no Git history. Commit identity still needs to be set to the chosen DRI alias and GitHub-provided noreply address before the first commit.
+## Public files
+
+The [manifest](release-source-manifest.json) hashes the source, build and test files in this tree. It includes historical test source retained for reference. The prior comment attribution remains removed. User saves, save-derived fixtures, diagnostic records, compiled payloads and full game captures are excluded. The [November verification record](https://github.com/grismosw79/dri-plus-3/blob/1514cc6e9e6aebbb32e474d322f25418cc6074e7/docs/PREPARATION-CHECKS.md) remains in Git history.

@@ -14,8 +14,8 @@ static volatile LONG db28_requirement_samples[16];
 static int db28_curve_grade(Rec info,int field_id,int value) {
     Rec curve=reference(info,field_id);
     if(!curve){portal_fault("DB28_requirement_curve");return -1;}
-    Wrap w={game_base+0x0bd2ee10,curve,schema(curve),0};
-    int grade=((int(*)(Wrap*,int))(game_base+0x0860ddd0))(&w,value);
+    Wrap w={game_base+0x0bd3cb80,curve,schema(curve),0};
+    int grade=((int(*)(Wrap*,int))(game_base+0x08613680))(&w,value);
     release(curve);
     return grade;
 }
@@ -40,12 +40,12 @@ static int db28_required(U eval,Rec info,Rec person,Rec team,
     int motivation=(int)scalar(info,3,0x108);
     if(!db28_shared_college_motivation(motivation))return 0;
     U person_schema=schema(person);
-    int is_player=((unsigned char(*)(U,U))(game_base+0x08059c60))
+    int is_player=((unsigned char(*)(U,U))(game_base+0x0805f4c0))
                   (person_schema,q(eval+0x60));
     int recruit_class=-1;
     Rec player=person;
     if(!is_player) {
-        int is_recruit=((unsigned char(*)(U,U))(game_base+0x08059c60))
+        int is_recruit=((unsigned char(*)(U,U))(game_base+0x0805f4c0))
                        (person_schema,q(eval+0x68));
         if(!is_recruit)return 0;
         recruit_class=(int)scalar(person,2,0x108);

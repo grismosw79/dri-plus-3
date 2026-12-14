@@ -20,14 +20,14 @@ static void pp28_set_year(Rec record,uint32_t value) {
     U table=q((U)record+0x10),f=field(schema(record),0);
     ((void(*)(U,uint32_t,U,uint32_t))q(q(table)+0x148))(table,row(record),f,value);
     /* Exact native YearOffset writer also marks the table dirty here. */
-    ((void(*)(U))(game_base+0x080595e0))(table);
+    ((void(*)(U))(game_base+0x0805ee40))(table);
 }
 
 /* Actual annual caller only: native initialization also calls the updater,
    but must not consume the one-time repair. Newly created current draft picks
    are already in this array with age0 before the native increment. */
 static int pp28_normalize_history(U context,Rec array,U caller) {
-    if(caller!=game_base+0x08430aed)return 0;
+    if(caller!=game_base+0x0843638d)return 0;
     Rec franchise=0,season=0;PP28HistoryWork *work=0;int result=0;
     size_t changed=0;unsigned current=0,base=0,year=0,zeros=0;
     const char *why=0,*skip=0;

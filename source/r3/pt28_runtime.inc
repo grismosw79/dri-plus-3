@@ -274,7 +274,7 @@ static int pt28_checkpoint(Rec franchise,Rec season){
   Rec appointment=array_at(appointments,i);if(!appointment){ok=0;break;}
   Rec event=pt28_raw_ref(appointment,5);
   if(event){
-   const char *name=((const char*(*)(U))(game_base+0x08055dc0))(schema(event));
+   const char *name=((const char*(*)(U))(game_base+0x0805b620))(schema(event));
    if(!name)ok=0;
    else if(!strncmp(name,"TrainingResultsStartEvent",sizeof("TrainingResultsStartEvent"))){
     if(++training!=1)ok=0;
@@ -370,12 +370,22 @@ static int pt28_grade_impl(U context,Rec team,Rec player,int *grade,Pt28Result *
  }
  *grade=result.grade;if(details)*details=result;return 1;
 }
+#ifdef DRI_ROSTER_PROGRESS
+extern volatile LONG dri_roster_progress_tid;
+extern void dri_roster_progress_pt(int);
+static void pt28_roster_progress(int state){
+ LONG tid=dri_roster_progress_tid;
+ if(tid && (DWORD)tid==GetCurrentThreadId())dri_roster_progress_pt(state);
+}
+#else
+#define pt28_roster_progress(state) ((void)0)
+#endif
 static int pt28_grade(U context,Rec team,Rec player,int *grade){
  if(!context||!team||!player||!grade)return 0;
- int ok=0;AcquireSRWLockExclusive(&pt28_lock);
+ int ok=0;pt28_roster_progress(1);AcquireSRWLockExclusive(&pt28_lock);pt28_roster_progress(2);
  __try {ok=pt28_grade_impl(context,team,player,grade,0);}
  __except(fail_exception("PT28_grade",GetExceptionCode())){ok=0;}
- ReleaseSRWLockExclusive(&pt28_lock);
+ ReleaseSRWLockExclusive(&pt28_lock);pt28_roster_progress(0);
  if(ok==0&&!faulted)portal_fault("PT28_inputs");return ok==1&&!faulted&&mode==1;
 }
 int DriPt28Grade(U context,Rec *team,Rec *player){

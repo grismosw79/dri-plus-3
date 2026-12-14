@@ -31,7 +31,8 @@ static void portal29_execution_observe(U eval,Rec team,Rec target,int action,int
  int budget_ok=scope_ok && portal29_budget_matches(tid,eval,&now,assigned,total,allocated);
  int index=matched?portal_commit_index(&plan,recruit):-1,slot=index>=0?plan.entries[index].slot:0,round=index>=0?plan.entries[index].round:0;
  int offered=status>=2 && status<=4;
- int legal=offered && scalar(recruit,9,0x108)<5 && !portal_decision(recruit,team,eval,"EXECUTED_CHECK");
+ PortalRoomIssue issue={0};
+ int legal=offered && scalar(recruit,9,0x108)<5 && !portal_decision_checked(recruit,team,eval,"EXECUTED_CHECK",&issue) && !issue.source;
  int eligible=legal?native_recruit_eligible(eval,team,recruit):0;
  int action_assigned=action==2?(mask&32u)!=0:(action>=5 && action<=9 && (mask&(1u<<(action-5)))!=0);
  int paid_assignment=budget_ok && action_assigned && allocated>0 && (action==2 || (native_cost>0 && (unsigned)native_cost<=allocated));
@@ -40,8 +41,9 @@ static void portal29_execution_observe(U eval,Rec team,Rec target,int action,int
     until a subsequent plan promotes them. No acceptance cache is reused
     across an ownership, offer, point or roster change during native actions. */
  int firm=legal && eligible && paid_assignment && index>=0 && round==1 &&
-  test29r2_portal_priority_clear(recruit,team,eval,"FIRM_EXECUTED_CHECK");
- int conditional=legal && eligible && paid_assignment && index>=0 && !firm;
+  test29r2_portal_priority_checked(recruit,team,eval,"FIRM_EXECUTED_CHECK",&issue);
+ if(issue.source && !faulted)portal_weekly_projection_issue(&issue,recruit,team,legal?"FIRM_EXECUTED_CHECK":"EXECUTED_CHECK");
+ int conditional=legal && eligible && paid_assignment && index>=0 && !firm && !issue.source;
 #ifdef DRI_EMULATION_TEST
  portal29_execution_test[0]=row(recruit);portal29_execution_test[1]=(unsigned)action;
  portal29_execution_test[2]=(unsigned)native_cost;portal29_execution_test[3]=(unsigned)points;

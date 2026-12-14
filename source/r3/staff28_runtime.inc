@@ -171,7 +171,7 @@ static int proximity28_grade_inner(U context,Rec team,Rec player,int *out){
         portal_fault("proximity28_coordinates");return 0;
     }
     float miles=staff28_distance(47.62110137939453f,-122.32440185546875f,lat,lon,
-                               (float(*)(float))(game_base+0x078cd808));
+                               (float(*)(float))(game_base+0x078d284e));
     if(!isfinite(miles)||miles<0||miles>50000){portal_fault("proximity28_distance");return 0;}
     Rec tuning=(Rec)q(context+0x88),raw=tuning?reference(tuning,14):0;
     if(!raw){*out=13;return 1;}
@@ -179,7 +179,7 @@ static int proximity28_grade_inner(U context,Rec team,Rec player,int *out){
     Rec *result=((Rec*(*)(Rec,Rec*,uint32_t))vfunc(raw,0x28))(raw,&temp,0x53504c4e);
     Rec spline=result?*result:0;if(result)*result=0;release(temp);release(raw);
     if(!spline){*out=13;return 1;}
-    int grade=((int(*)(Rec,int,int))(game_base+0x07e0f080))(spline,(int)miles,0);
+    int grade=((int(*)(Rec,int,int))(game_base+0x07e148e0))(spline,(int)miles,0);
     release(spline);
     if(grade<0||grade>12){portal_fault("proximity28_spline_grade");return 0;}
     *out=grade;

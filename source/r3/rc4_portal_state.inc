@@ -27,7 +27,7 @@ static uint64_t rc4_hash(uint64_t h,const void *p,size_t n) {
     return h;
 }
 static int rc4_path(wchar_t *path,size_t cap) {
-    DWORD n=GetModuleFileNameW(self_module,path,(DWORD)cap-130);
+    DWORD n=DriDataFile(path,(DWORD)cap-130);
     if(!n || n>=cap-130)return 0;
     while(n && path[n-1]!=L'\\')n--;
     wcscpy(path+n,L"Portal-Cache");

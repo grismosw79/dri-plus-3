@@ -1,4 +1,27 @@
+#include "../release_label.h"
+#include "../failure_dialog.h"
 #include "pilot_profile.h"
+#include "progress.inc"
+/* Only outermost capacity searches are timed. Recursion is included once. */
+static unsigned rm_capacity_roots,rm_capacity_measured;
+static uint64_t rm_capacity_elapsed;
+static uint64_t rm_capacity_tick(void){
+ LARGE_INTEGER v;
+ return QueryPerformanceCounter(&v)?(uint64_t)v.QuadPart:0;
+}
+static void rm_capacity_account(uint64_t start){
+ uint64_t end=rm_capacity_tick();rm_capacity_roots++;
+ if(start && end>=start){rm_capacity_elapsed+=end-start;rm_capacity_measured++;}
+}
+static void rm_capacity_report(int year){
+ LARGE_INTEGER frequency;
+ if(!QueryPerformanceFrequency(&frequency) || frequency.QuadPart<=0)return;
+ uint64_t ms=(rm_capacity_elapsed*1000)/(uint64_t)frequency.QuadPart;
+ log_line("RM18R22 CAPACITY_SEARCH_TIMING year=%d roots=%u measured=%u elapsed_ms=%llu",
+          year,rm_capacity_roots,rm_capacity_measured,(unsigned long long)ms);
+}
+#define RM_CAPACITY_BEGIN() rm_capacity_tick()
+#define RM_CAPACITY_END(start) rm_capacity_account(start)
 #include "rm_policy.h"
 #include "transaction_fields.h"
 enum {PILOT_SCALARS=sizeof(pilot_player_fields)/sizeof(RMField), PILOT_VECTOR_MAX=512};
@@ -127,10 +150,17 @@ static int rm_year,rm_active,rm_done,rm_failed,rm_planned,rm_executed,rm_validat
 static unsigned char rm_validated[RM_TEAMS];
 static int rm_native_capacity_delegated,rm_fallback,rm_mutation_started,rm_gate_inflight,rm_native_diverged;
 static char rm_first_tx_issue[224];
+static char rm_failure_detail[120];
+static void rm_failure_dialog(const char *code,const wchar_t *title,const wchar_t *operation,unsigned flags){
+ wchar_t message[650];
+ const char *detail=rm_failure_detail[0]?rm_failure_detail:capture_fault?"the roster data capture failed":"the roster plan could not be validated";
+ swprintf(message,650,L"Error code: %hs\n%ls\nRecorded reason: %hs\n\nReturn to the last good Encourage Transfers save. Run COLLECT-DRI-DIAGNOSTICS.cmd and send the ZIP with that save.",code,operation,detail);
+ MessageBoxW(0,message,title,MB_OK|flags);
+}
 static __declspec(noreturn) void rm_halt_failed_branch(void){
  log_line("RM17R3 UNRECOVERABLE_BRANCH_STOP; native continuation forbidden after mutation, uncertain native effects, or skipped processing");
  FlushFileBuffers(log_file);
- MessageBoxW(0,L"Error code: ROSTER_PREPARE_FAILED\n\nFiles needed:\nCurrent session RM18R22 CSV, JSONL logs and receipt TXT.\nLast good Encourage Transfers save from before the error.",L"DRI+ RM18R22 - advance stopped",MB_OK|MB_ICONERROR);
+ rm_failure_dialog("ROSTER_PREPARE_FAILED",DRI_PRODUCT_W L" | Advance stopped",L"Roster preparation stopped after the game began processing roster changes.",MB_ICONERROR);
  TerminateProcess(GetCurrentProcess(),0x524d1701);ExitProcess(0x524d1701);
 }
 static void rm_failed_route(void){
@@ -140,28 +170,41 @@ static void rm_failed_route(void){
  if(!rm_fallback){rm_fallback=1;log_line("RM17R3 PREFLIGHT_DECLINED_NATIVE_FALLTHROUGH; zero custom mutation attempts; forward all remaining native processing; test branch remains rejected");FlushFileBuffers(log_file);}
 }
 static void rm_event(const char *event,int pid,int src,int dst,int value){char b[512];snprintf(b,sizeof(b),"\"event\":\"RM17R3\",\"action\":\"%s\",\"pid\":%d,\"source\":%d,\"destination\":%d,\"value\":%d,\"year\":%d",event,pid,src,dst,value,rm_year);emit(b);}
-static void rm_abort(const char *why){if(!rm_failed){rm_failed=1;log_line("RM17R3 FAILED_DISCARD_BRANCH %s; do not use resulting save; no reverse transactions attempted",why);FlushFileBuffers(log_file);}}
+static void rm_abort(const char *why){if(!rm_failed){dri_reason_words(why,rm_failure_detail,sizeof(rm_failure_detail));rm_failed=1;log_line("RM17R3 FAILED_DISCARD_BRANCH %s; do not use resulting save; no reverse transactions attempted",why);FlushFileBuffers(log_file);}}
 /* Read the record/type/vtable once per snapshot. All 268 values are still
    checked around every gate; avoid thousands of redundant OS reads per edge. */
 static int rm_snapshot_quiet(Rec p,PilotPlayerState*s){U vt,getter,type,data,dvt,fn[3],cache;uint32_t row;int16_t count;
  if(!p||!local_read((U)p,&vt,8)||!local_read(vt+0x38,&getter,8)||!code_pointer(getter))return 0;type=((U(*)(Rec))getter)(p);
  if(!type||!local_read(type+0xd0,&cache,8)||!cache||!local_read(type+0xd8,&count,2)||count<=0||!identity(p,&data,&row)||!data||!local_read(data,&dvt,8))return 0;
  for(unsigned j=0;j<3;j++)if(!local_read(dvt+0xf8+8*j,&fn[j],8)||!code_pointer(fn[j]))return 0;
- for(unsigned i=0;i<PILOT_SCALARS;i++){const RMField*f=&pilot_player_fields[i];if(f->index>=(unsigned)count||f->kind<1||f->kind>3)return 0;U field=((U(*)(U,unsigned))(game_base+0x8055d60))(type,f->index);if(field==0xffffffffu)return 0;s->value[i]=f->kind==1?((unsigned char(*)(U,uint32_t,U))fn[0])(data,row,field)!=0:((int(*)(U,uint32_t,U))fn[f->kind-1])(data,row,field);}return 1;
+ for(unsigned i=0;i<PILOT_SCALARS;i++){const RMField*f=&pilot_player_fields[i];if(f->index>=(unsigned)count||f->kind<1||f->kind>3)return 0;U field=((U(*)(U,unsigned))(game_base+0x805b5c0))(type,f->index);if(field==0xffffffffu)return 0;s->value[i]=f->kind==1?((unsigned char(*)(U,uint32_t,U))fn[0])(data,row,field)!=0:((int(*)(U,uint32_t,U))fn[f->kind-1])(data,row,field);}return 1;
 }
 static int rm_clock(Rec f,int*year){int ok=0;Rec r=reference(f,44,&ok);int valid=ok&&r&&pilot_get(r,3,3)==2&&pilot_get(r,5,3)==6&&pilot_get(r,8,2)==9&&pilot_get(r,4,2)==9;*year=r?pilot_get(r,2,2):0;release(r);return valid&&*year>=2027&&*year<2200&&!capture_fault;}
 static int rm_owned(Rec p,int expected){int count=0;for(int t=0;t<RM_TEAMS;t++)for(int slot=0;slot<2;slot++){int ok=0;Rec a=array_field(rm_teams[t],slot?33:239,&ok);U n=array_count(a);if(!ok||n>RM_ROOM){release(a);return 0;}for(U i=0;i<n;i++){Rec q=array_at(a,i,&ok);int same=q&&pilot_same(p,q);release(q);if(!ok||(same&&(slot||t!=expected))){release(a);return 0;}count+=same;}release(a);}return count==(expected>=0?1:0);}
-static int rm_native_gate(void*ctx,int pi,int ti,int*quote){(void)ctx;Rec p=rm_refs[pi].player,r=rm_refs[pi].recruit,t=rm_teams[ti];int pid=rm_state->p[pi].id;U ptype=0,rtype=0,grades=0,finance=0,vt=0,getter=0;PilotPlayerState before,after;PilotMoney bm,am;
+static int rm_native_gate_body(int pi,int ti,int*quote){Rec p=rm_refs[pi].player,r=rm_refs[pi].recruit,t=rm_teams[ti];int pid=rm_state->p[pi].id;U ptype=0,rtype=0,grades=0,finance=0,vt=0,getter=0;PilotPlayerState before,after;PilotMoney bm,am;
  if(capture_fault||!rm_snapshot_quiet(p,&before)||!pilot_money(t,&bm))return -1;
+ rm_gate_stage("INPUT_VALIDATION");
  if(!local_read(rm_manager+0x80,&ptype,8)||!local_read(rm_manager+0xa0,&rtype,8)||!local_read(rm_manager+0x180,&grades,8)||!local_read(rm_manager+0x1a0,&finance,8)||!ptype||!rtype||!grades||!finance)return -1;
- Rec input=r?r:p;if(!local_read((U)input,&vt,8)||!local_read(vt+0x38,&getter,8)||!code_pointer(getter))return -1;U type=((U(*)(Rec))getter)(input);if(!((unsigned char(*)(U,U))(game_base+0x8059c60))(type,r?rtype:ptype))return -1;
- PilotReason reason={0};reason.data[15]=15;rm_gate_inflight=1;int allowed=((unsigned char(*)(U,Rec*,Rec*,PilotReason*))(game_base+0x816b190))(rm_manager,&t,&input,&reason)!=0;
+ Rec input=r?r:p;if(!local_read((U)input,&vt,8)||!local_read(vt+0x38,&getter,8)||!code_pointer(getter))return -1;U type=((U(*)(Rec))getter)(input);if(!((unsigned char(*)(U,U))(game_base+0x805f4c0))(type,r?rtype:ptype))return -1;
+ PilotReason reason={0};reason.data[15]=15;rm_gate_inflight=1;rm_gate_stage("ELIGIBILITY");int allowed=((unsigned char(*)(U,Rec*,Rec*,PilotReason*))(game_base+0x81709d0))(rm_manager,&t,&input,&reason)!=0;
+ rm_gate_stage("ELIGIBILITY_LOG");
  char detail[201];pilot_reason_text(&reason,detail);log_line("RM17R3_NATIVE_GATE pid=%d destination=%d allowed=%d reason=%s",pid,ti,allowed,detail[0]?detail:"EMPTY");
- if(reason.data[15]&0x80){U data=0;uint32_t len=0,cap=0;memcpy(&data,reason.data,8);memcpy(&len,reason.data+8,4);memcpy(&cap,reason.data+12,4);cap&=0x7fffffffU;if(!data||len>cap||cap>1048576){log_line("RM18R22 NATIVE_REASON_HEADER_INVALID pid=%d destination=%d; native call integrity uncertain",pid,ti);return -1;}((void(*)(U*,U,U))(game_base+0x19ea6a0))(&reason.allocator,data,(U)cap+1);}else if(reason.data[15]>15)return -1;
- int grade=-1;*quote=-1;if(allowed){int key=((int(*)(U,int))(game_base+0x840a660))(grades,9);grade=((int(*)(U,Rec*,int,Rec*))(game_base+0x8407000))(grades,&t,key,&p);*quote=r?((int(*)(U,Rec*,Rec*))(game_base+0x82c0c40))(finance,&r,&t):((int(*)(U,Rec*,Rec*))(game_base+0x82c0dd0))(finance,&p,&t);}
+ rm_gate_stage("REASON_CLEANUP");
+ if(reason.data[15]&0x80){U data=0;uint32_t len=0,cap=0;memcpy(&data,reason.data,8);memcpy(&len,reason.data+8,4);memcpy(&cap,reason.data+12,4);cap&=0x7fffffffU;if(!data||len>cap||cap>1048576){log_line("RM18R22 NATIVE_REASON_HEADER_INVALID pid=%d destination=%d; native call integrity uncertain",pid,ti);return -1;}((void(*)(U*,U,U))(game_base+0x19ee2f0))(&reason.allocator,data,(U)cap+1);}else if(reason.data[15]>15)return -1;
+ int grade=-1;*quote=-1;if(allowed){
+  rm_gate_stage("GRADE_KEY");int key=((int(*)(U,int))(game_base+0x840ff00))(grades,9);
+  rm_gate_stage("PLAYING_TIME_GRADE");grade=((int(*)(U,Rec*,int,Rec*))(game_base+0x840c8a0))(grades,&t,key,&p);
+  rm_gate_stage(r?"RECRUIT_NIL":"ROSTERED_NIL");*quote=r?((int(*)(U,Rec*,Rec*))(game_base+0x82c6500))(finance,&r,&t):((int(*)(U,Rec*,Rec*))(game_base+0x82c6690))(finance,&p,&t);}
+ rm_gate_stage("GATE_RESULT_LOG");
  log_line("RM18R22 NATIVE_GATE_RESULT pid=%d destination=%d allowed=%d grade=%d quote=%d",pid,ti,allowed,grade,*quote);rm_event("NATIVE_QUOTE",pid,rm_state->p[pi].original,ti,*quote);
+ rm_gate_stage("AFTER_SNAPSHOTS");
  if(!rm_snapshot_quiet(p,&after)||memcmp(&before,&after,sizeof(before))||!pilot_money(t,&am)||memcmp(&bm,&am,sizeof(bm))||capture_fault)return -1;
  rm_gate_inflight=0;if(allowed&&(grade<0||grade>12||*quote<0))return -1;return allowed;
+}
+static int rm_native_gate(void *ctx,int pi,int ti,int *quote){
+ (void)ctx;RMGateProgress previous=rm_gate_enter(rm_state->p[pi].id,ti);
+ int result=rm_native_gate_body(pi,ti,quote);rm_gate_leave(previous,result);
+ return result;
 }
 static int rm_add_player(Rec p,int t,int arrival,Rec recruit,int hs){int id=pilot_get(p,228,2),pos=pilot_get(p,3,3);if(id<0||pos<0||pos>=RM_POS||rm_state->n>=RM_PLAYERS)return 0;
  if(rm_lookup(id)>=0)return 0;int i=rm_state->n++;RMPlayer*q=&rm_state->p[i];q->id=id;q->pos=pos;q->ovr=pilot_get(p,191,2);q->dev=pilot_get(p,271,3);q->year=pilot_get(p,242,3);q->injured=pilot_get(p,155,3)!=1;q->arrival=arrival;q->original=t;q->team=-1;q->user=pilot_get(p,0,1);q->pool=recruit!=0;q->hs=hs;q->paid=pilot_get(p,139,2);q->next=-1;
@@ -199,16 +242,25 @@ static int rm_collect(void){rm_state=calloc(1,sizeof(*rm_state));rm_refs=calloc(
    int hs=!pool&&klass==0?1:!pool&&klass>=1&&klass<=3?2:0;
    if(!rm_add_player(p,-1,0,r,hs)){if(rm_state->n==0||rm_refs[rm_state->n-1].player!=p){release(p);release(r);}release(a);return 0;}
   }release(a);}
- for(int i=0;i<rm_state->n;i++)if(rm_state->p[i].pool&&!rm_state->p[i].held){int pos=rm_state->p[i].pos,g=((int(*)(int))(game_base+0x8598d10))(pos),u=((int(*)(int))(game_base+0x8598d20))(pos);PilotVector v;
+ for(int i=0;i<rm_state->n;i++)if(rm_state->p[i].pool&&!rm_state->p[i].held){int pos=rm_state->p[i].pos,g=((int(*)(int))(game_base+0x859e5b0))(pos),u=((int(*)(int))(game_base+0x859e5c0))(pos);PilotVector v;
  if(g<0||u<0||!pilot_vector(rm_manager,0,pos,rm_refs[i].player,&v)||!pilot_vector(rm_manager,1,g,rm_refs[i].player,&v)||!pilot_vector(rm_manager,2,u,rm_refs[i].player,&v)){rm_state->p[i].held=1;rm_event("UNSIGNED_NATIVE_BUCKET_UNAVAILABLE",rm_state->p[i].id,-1,-1,0);}}
  return !capture_fault;
 }
 static void rm_release_state(void){if(rm_refs&&rm_state)for(int i=0;i<rm_state->n;i++){release(rm_refs[i].player);release(rm_refs[i].recruit);}free(rm_refs);rm_refs=0;free(rm_cut_states);rm_cut_states=0;free(rm_expected_states);rm_expected_states=0;free(rm_expected_nil);rm_expected_nil=0;rm_audit_ready=0;if(rm_state){free(rm_state->quotes);free(rm_state->stale_edges);free(rm_state);}rm_state=0;for(int t=0;t<RM_TEAMS;t++){release(rm_teams[t]);rm_teams[t]=0;}release(rm_franchise);rm_franchise=0;}
 /* Exact payment primitive: finance(player, payer, desired compensation, notify).
    It changes compensation only after native budget debit/refund succeeds. */
-static int rm_pay(Rec p,Rec team,int target){U finance=0;PilotMoney before,after;int old=pilot_get(p,139,2);if(!local_read(rm_manager+0x1a0,&finance,8)||!finance||old<0||target<0||!pilot_money(team,&before)||before.value[3]<target-old||before.value[0]+target-old<0)return 0;
- ((void(*)(U,Rec*,Rec*,int,unsigned char))(game_base+0x82c1510))(finance,&p,&team,target,1);
- if(!pilot_money(team,&after)||pilot_get(p,139,2)!=target)return 0;for(int i=0;i<6;i++){int expected=before.value[i]+(i==0?target-old:i==3?old-target:0);if(after.value[i]!=expected)return 0;}return !capture_fault;
+int Rm18PayRosterNIL(U finance,Rec p,Rec team,int target,unsigned char notify){
+ PilotMoney before,after;
+ int old=pilot_get(p,139,2);
+ if(!finance||old<0||target<0||!pilot_money(team,&before)||before.value[3]<target-old||before.value[0]+target-old<0)return 0;
+ ((void(*)(U,Rec*,Rec*,int,unsigned char))(game_base+0x82c6dd0))(finance,&p,&team,target,notify);
+ if(!pilot_money(team,&after)||pilot_get(p,139,2)!=target)return 0;
+ for(int i=0;i<6;i++){int expected=before.value[i]+(i==0?target-old:i==3?old-target:0);if(after.value[i]!=expected)return 0;}
+ return !capture_fault;
+}
+static int rm_pay(Rec p,Rec team,int target){
+ U finance=0;
+ return local_read(rm_manager+0x1a0,&finance,8)&&Rm18PayRosterNIL(finance,p,team,target,1);
 }
 /* Record the exact rejected invariant, including expected/observed values.
    These receipts are diagnostics, never substitutes for the existing checks. */
@@ -284,7 +336,7 @@ static int rm_native_cut(RMAction*a,int ordinal){
  if(oldpay)CUT_REQUIRE(rm_pay(p,src,0),"CUT_REFUND");
  CUT_EQUAL(pilot_get(p,139,2),0,"CUT_BEFORE_RETIRE","CurrentNILCompensation");
  CUT_REQUIRE(rm_tx_money(a,ordinal,"CUT_AFTER_REFUND",a->src,src,&money,-oldpay),"CUT_REFUND_LEDGER");
- ((void(*)(Rec,Rec*,Rec*,unsigned char))(game_base+0x8615ab0))(pm,&p,&src,0);
+ ((void(*)(Rec,Rec*,Rec*,unsigned char))(game_base+0x861b360))(pm,&p,&src,0);
  CUT_EQUAL(pilot_get(p,261,2),255,"CUT_AFTER_RETIRE","TeamIndex");
  CUT_EQUAL(pilot_get(p,230,2),a->src,"CUT_AFTER_RETIRE","PrevTeamIndex");
  CUT_EQUAL(pilot_get(p,139,2),0,"CUT_AFTER_RETIRE","CurrentNILCompensation");
@@ -301,6 +353,7 @@ static int rm_native_cut(RMAction*a,int ordinal){
  #undef CUT_EQUAL
  #undef CUT_REQUIRE
 }
+enum { RM_REPRICE=2, RM_DECLINED=3 };
 static int rm_native_execute(RMAction*a,int ordinal){
  if(a->phase==RM_FINAL_CUT)return rm_native_cut(a,ordinal);
  RMPlayer*q=&rm_state->p[a->player];Rec p=rm_refs[a->player].player,dst=rm_teams[a->dst],src=a->src>=0?rm_teams[a->src]:0;
@@ -315,15 +368,15 @@ static int rm_native_execute(RMAction*a,int ordinal){
  int gate=rm_native_gate(0,a->player,a->dst,&quote);
  /* Native eligibility and prices can change after an earlier signing. A
     clean requalification decline is not a failed ownership transaction.
-    Return2 requests detached pending-plan refresh BEFORE this player moves.
+    Distinguish a changed price from a rejected destination before this player moves.
     Unreadable/changed native state remains fatal, even on a denied edge. */
  TX_REQUIRE(gate>=0&&!capture_fault&&!rm_gate_inflight,"REQUALIFICATION_INTEGRITY");
  if(gate!=1||quote!=a->quote){
   PilotMoney check;TX_REQUIRE(!src||(pilot_money(src,&check)&&!memcmp(&bs,&check,sizeof(bs))),"REQUALIFICATION_SOURCE_LEDGER");
   char b[640];snprintf(b,sizeof(b),"\"event\":\"RM18R22_PLAN_STALE\",\"ordinal\":%d,\"pid\":%d,\"source\":%d,\"destination\":%d,\"gate\":%d,\"planned_quote\":%d,\"current_quote\":%d,\"player_mutated\":0",ordinal,q->id,a->src,a->dst,gate,a->quote,quote);emit(b);
-  return capture_fault?0:2;
+  return capture_fault?0:(gate==1?RM_REPRICE:RM_DECLINED);
  }
- PilotVector vectors[3];if(q->pool){int g=((int(*)(int))(game_base+0x8598d10))(q->pos),u=((int(*)(int))(game_base+0x8598d20))(q->pos);
+ PilotVector vectors[3];if(q->pool){int g=((int(*)(int))(game_base+0x859e5b0))(q->pos),u=((int(*)(int))(game_base+0x859e5c0))(q->pos);
   TX_REQUIRE(g>=0&&u>=0&&pilot_vector(rm_manager,0,q->pos,p,&vectors[0])&&pilot_vector(rm_manager,1,g,p,&vectors[1])&&pilot_vector(rm_manager,2,u,p,&vectors[2]),"UNSIGNED_BUCKETS_BEFORE");TX_EQUAL(oldpay,0,"UNSIGNED_BEFORE","CurrentNILCompensation");}
  if(!src)TX_EQUAL(oldpay,0,"UNOWNED_BEFORE","CurrentNILCompensation");
  U tm=0;if(!q->pool){int ok=0;Rec check=reference((Rec)rm_manager,24,&ok);local_read(rm_manager+0x128,&tm,8);int valid=ok&&check&&tm&&pilot_same(check,(Rec)tm);release(check);TX_REQUIRE(valid,"TEAM_MANAGER_IDENTITY");}
@@ -336,8 +389,8 @@ static int rm_native_execute(RMAction*a,int ordinal){
  if(src&&oldpay)TX_REQUIRE(rm_pay(p,src,0),"SOURCE_REFUND");
  TX_EQUAL(pilot_get(p,139,2),0,"BEFORE_OWNERSHIP","CurrentNILCompensation");
  if(!rm_tx_money(a,ordinal,"BEFORE_SIGN_DESTINATION",a->dst,dst,&bm,0)||(src&&!rm_tx_money(a,ordinal,"BEFORE_SIGN_SOURCE",a->src,src,&bs,-oldpay)))return 0;
- if(q->pool){TX_REQUIRE(pilot_rotate(&vectors[0]),"UNSIGNED_BUCKET_ROTATION");((void(*)(U,Rec*,Rec*,unsigned))(game_base+0x81b5fe0))(rm_manager,&dst,&p,0);}
- else{Rec contract=0;((void(*)(U,Rec*,Rec*,Rec*))(game_base+0x85ae7a0))(tm,&dst,&p,&contract);release(contract);}
+ if(q->pool){TX_REQUIRE(pilot_rotate(&vectors[0]),"UNSIGNED_BUCKET_ROTATION");((void(*)(U,Rec*,Rec*,unsigned))(game_base+0x81bb870))(rm_manager,&dst,&p,0);}
+ else{Rec contract=0;((void(*)(U,Rec*,Rec*,Rec*))(game_base+0x85b4040))(tm,&dst,&p,&contract);release(contract);}
  TX_EQUAL(pilot_get(p,139,2),0,"AFTER_OWNERSHIP","CurrentNILCompensation");
  TX_EQUAL(pilot_get(p,261,2),a->dst,"AFTER_OWNERSHIP","TeamIndex");TX_REQUIRE(rm_owned(p,a->dst),"AFTER_UNIQUE_OWNERSHIP");
  TX_EQUAL(pilot_get(dst,3,2),active+1,"AFTER_OWNERSHIP","DestinationActiveRosterSize");
@@ -376,18 +429,30 @@ static void rm_handoff_capacity_if_clean(void) {
  if(rm_failed||capture_fault||rm_mutation_started||rm_gate_inflight||rm_native_diverged||rm_executed||
     (rm_state&&(rm_state->fault||rm_state->committed)))return;
  rm_fallback=rm_native_capacity_delegated=1;
- log_line("RM18R22 NATIVE_CAPACITY_HANDOFF; original roster and finances intact; native processing for this offseason");
+ log_line("RM18R22 NATIVE_CAPACITY_HANDOFF; no roster transactions committed; native processing for this offseason");
 }
 #include "roster_limits.inc"
 static void rm_cycle(U module){if(!enabled||capture_fault)return;if(rm_active){rm_abort("PREVIOUS_ENC_CYCLE_INCOMPLETE");return;}int ok=0,year=0;Rec f=reference((Rec)module,5,&ok);U store=0;uint32_t row=0;if(!ok||!f||!identity(f,&store,&row)||!rm_clock(f,&year)){release(f);rm_abort("STAGE_OR_FRANCHISE_CONTEXT");return;}
  if(rm_context_store==store&&rm_context_row==row&&rm_year==year){release(f);rm_active=1;rm_done=0;rm_validation_count=0;memset(rm_validated,0,sizeof(rm_validated));rm_event("DUPLICATE_CYCLE_BLOCKED",0,-1,-1,0);rm_abort("DUPLICATE_SAME_SEASON_CYCLE; restart with original branch");return;}
- rm_release_state();memset(rm_cut_verified,0,sizeof(rm_cut_verified));memset(rm_team_phase,0,sizeof(rm_team_phase));memset(rm_encouraged,0,sizeof(rm_encouraged));rm_end_complete=rm_encourage_started=rm_encourage_complete=0;rm_franchise=f;rm_context_store=store;rm_context_row=row;rm_year=year;rm_manager=module;rm_active=1;rm_native_capacity_delegated=rm_fallback=rm_mutation_started=rm_gate_inflight=rm_native_diverged=0;rm_done=rm_failed=rm_planned=rm_executed=rm_validation_count=0;memset(rm_validated,0,sizeof(rm_validated));rm_event("ANNUAL_CYCLE_BEGIN",0,-1,-1,year);
+ rm_release_state();memset(rm_cut_verified,0,sizeof(rm_cut_verified));memset(rm_team_phase,0,sizeof(rm_team_phase));memset(rm_encouraged,0,sizeof(rm_encouraged));rm_end_complete=rm_encourage_started=rm_encourage_complete=0;rm_franchise=f;rm_context_store=store;rm_context_row=row;rm_year=year;rm_failure_detail[0]=0;rm_manager=module;rm_active=1;rm_native_capacity_delegated=rm_fallback=rm_mutation_started=rm_gate_inflight=rm_native_diverged=0;rm_done=rm_failed=rm_planned=rm_executed=rm_validation_count=0;memset(rm_validated,0,sizeof(rm_validated));rm_event("ANNUAL_CYCLE_BEGIN",0,-1,-1,year);
  (void)rm_require_roster_limits(RM_CAP_START);
 }
 static int rm_plan_ready(int revision){
+ RM_WORK("PLAN_VALIDATION",-1,-1,-1,revision,rm_state->na);
  int over=0,under=0,gaps=0,cuts=0;for(int i=0;i<rm_state->na;i++)cuts+=rm_state->a[i].phase==RM_FINAL_CUT;
  for(int t=0;t<RM_TEAMS;t++){
-  if(!rm_promises(rm_state,t)||rm_state->t[t].reserved>rm_state->t[t].budget){rm_abort("PLAN_PROMISE_OR_RESERVATION_FAILED");return 0;}
+  int actual_role=RM_NO_ROLE;
+  int failed=rm_failed_promise(rm_state,t,&actual_role);
+  if(failed>=0){
+   RMAction *a=&rm_state->a[failed];
+   log_line("RM18R22 PLAN_ROLE_FAILED revision=%d team=%d ordinal=%d pid=%d position=%d promised=%d actual=%d committed=%d reserved=%d budget=%d",
+            revision,t,failed+1,rm_state->p[a->player].id,rm_state->p[a->player].pos,a->role,actual_role,rm_state->committed,rm_state->t[t].reserved,rm_state->t[t].budget);
+   rm_abort("PLAN_PROMISE_OR_RESERVATION_FAILED");return 0;
+  }
+  if(rm_state->t[t].reserved>rm_state->t[t].budget){
+   log_line("RM18R22 PLAN_RESERVATION_FAILED revision=%d team=%d reserved=%d budget=%d",revision,t,rm_state->t[t].reserved,rm_state->t[t].budget);
+   rm_abort("PLAN_PROMISE_OR_RESERVATION_FAILED");return 0;
+  }
   if(!rm_managed(rm_state,t))continue;
   over+=rm_state->t[t].count>90;under+=rm_state->t[t].count<85;rm_event("PLANNED_TEAM_COUNT",0,t,t,rm_state->t[t].count);
   if(rm_state->t[t].user)log_line("RM18R22 USER_PLAN revision=%d team=%d initial_count=%d planned_count=%d fallback=%d",revision,t,rm_state->t[t].initial,rm_state->t[t].count,rm_state->user_fallback[t]);
@@ -417,34 +482,58 @@ static int rm_run_plan(void){
  int revision=0;
  while(rm_state->committed<rm_state->na){
   int i=rm_state->committed;
+  RM_WORK("TRANSACTION",rm_state->a[i].phase,rm_state->p[rm_state->a[i].player].id,rm_state->a[i].dst,i+1,rm_state->na);
   if(capture_fault||rm_executed!=i){rm_abort("EXECUTION_PREFIX_OR_CAPTURE_FAILED");return 0;}
   rm_first_tx_issue[0]=0;
   int result=rm_native_execute(&rm_state->a[i],i+1);
   if(result==1){rm_executed++;rm_state->committed++;continue;}
-  if(result!=2){rm_abort(rm_first_tx_issue[0]?rm_first_tx_issue:"TRANSACTION_OR_REQUALIFICATION_FAILED");return 0;}
+  if(result!=RM_REPRICE && result!=RM_DECLINED){rm_abort(rm_first_tx_issue[0]?rm_first_tx_issue:"TRANSACTION_OR_REQUALIFICATION_FAILED");return 0;}
   const RMAction *stale=&rm_state->a[i];
   int count=rm_note_stale(rm_state,stale->player,stale->dst);
   if(count<0){rm_abort("REQUALIFICATION_TRACKING_FAILED");return 0;}
   if(count==2)log_line("RM18R22 REQUALIFICATION_PAIR_SKIPPED pid=%d destination=%d; checking other homes and candidates",rm_state->p[stale->player].id,stale->dst);
-  revision++;log_line("RM18R22 PLAN_REBUILD_BEGIN revision=%d committed=%d discarded_pending=%d",revision,i,rm_state->na-i);
-  if(!rm_replan_remaining(rm_state)){rm_abort("PENDING_PLAN_REFRESH_FAILED");return 0;}
+  int declined=rm_state->p[stale->player].id;
+  revision++;
+  int replacement=result==RM_DECLINED?rm_replace_academy_depth(rm_state):0;
+  if(replacement<0){rm_abort("ACADEMY_DEPTH_REFRESH_FAILED");return 0;}
+  if(replacement){
+   const RMAction *a=&rm_state->a[i];
+   log_line("RM18R22 ACADEMY_DEPTH_REPLACED revision=%d ordinal=%d team=%d previous_pid=%d replacement_pid=%d quote=%d other_pending=%d",
+            revision,i+1,a->dst,declined,rm_state->p[a->player].id,a->quote,rm_state->na-i-1);
+  }else{
+   log_line("RM18R22 PLAN_REBUILD_BEGIN revision=%d committed=%d discarded_pending=%d",revision,i,rm_state->na-i);
+   if(!rm_replan_remaining(rm_state)){rm_abort("PENDING_PLAN_REFRESH_FAILED");return 0;}
+  }
   if(!rm_plan_ready(revision)){rm_handoff_capacity_if_clean();return 0;}
   log_line("RM18R22 PLAN_REBUILD_READY revision=%d committed=%d pending=%d",revision,i,rm_state->na-i);
  }
  return !capture_fault;
 }
 static int rm_phase_team(U tp);
-static void rm_before_enroll(U module,U tp){if(!enabled||!rm_active||rm_fallback||rm_planned||rm_failed||capture_fault)return;rm_planned=1;ULONGLONG rm18_started=GetTickCount64(),rm18_planned_ms=0;if(module!=rm_manager||(DWORD)observer_thread!=GetCurrentThreadId()){rm_abort("PREP_CALLBACK_CONTEXT_CHANGED_BEFORE_MUTATION");return;}__try{
+extern int dri_settle_signed_offers(Rec franchise,U manager,int signing_day);
+static void rm_before_enroll(U module,U tp){if(!enabled||!rm_active||rm_fallback||rm_planned||rm_failed||capture_fault)return;rm_planned=1;ULONGLONG rm18_started=GetTickCount64(),rm18_planned_ms=0;if(module!=rm_manager||(DWORD)observer_thread!=GetCurrentThreadId()){rm_abort("PREP_CALLBACK_CONTEXT_CHANGED_BEFORE_MUTATION");return;}rm_capacity_roots=0;rm_capacity_measured=0;rm_capacity_elapsed=0;rm_progress_start(rm_year);__try{
  if(!rm_require_roster_limits(RM_CAP_ENROLL))__leave;
  if(!rm_collect()){rm_abort("SNAPSHOT_SCHEMA_OR_OWNERSHIP");__leave;}
  if(rm_phase_team(tp)<0)__leave;
+ int refunded=dri_settle_signed_offers(rm_franchise,rm_manager,0);
+ if(refunded<0){rm_abort("SIGNED_OFFER_SETTLEMENT_FAILED");__leave;}
+ if(refunded){
+  /* rm_collect took its wallet snapshot before the enrollment fallback. */
+  for(int t=0;t<RM_TEAMS;t++){
+   int cash=pilot_get(rm_teams[t],227,2);
+   if(cash<0||cash>30000){rm_abort("SIGNED_OFFER_WALLET_UNREADABLE");__leave;}
+   rm_state->t[t].budget=cash;
+  }
+ }
  rm_select_user_fallback(rm_state);
  for(int t=0;t<RM_TEAMS;t++)if(rm_state->t[t].user){int reason=rm_state->user_fallback[t];
   log_line("RM18R22 USER_SCOPE team=%d initial_count=%d academy=%d fallback=%d under85=%d over90=%d compatible_minimum_gap=%d; %s",t,rm_state->t[t].initial,rm_state->t[t].academy,reason,!!(reason&RM_USER_UNDER85),!!(reason&RM_USER_OVER90),!!(reason&RM_USER_COVERAGE),reason?"CPU_RULES_FOR_THIS_ENC_PASS":"VALID_USER_ROSTER_UNTOUCHED");
  }
+ RM_WORK("BASELINE_AUDIT",-1,-1,-1,0,0);
  if(!rm_audit_prepare()){
-  char reason[420];snprintf(reason,sizeof(reason),"AUDIT_BASELINE_UNREADABLE_OR_INCONSISTENT %s; no custom transactions started",
-        rm_first_audit_issue[0]?rm_first_audit_issue:"incomplete player or finance snapshot");
+  char reason[420];snprintf(reason,sizeof(reason),"AUDIT_BASELINE_UNREADABLE_OR_INCONSISTENT %s; %s",
+        rm_first_audit_issue[0]?rm_first_audit_issue:"incomplete player or finance snapshot",
+        refunded?"signed offers reconciled; no roster transactions started":"no custom transactions started");
   rm_abort(reason);__leave;
  }
  if(!rm_plan(rm_state)){rm_abort("PLANNER_OR_NATIVE_GATE_FAILED");__leave;}
@@ -458,10 +547,13 @@ static void rm_before_enroll(U module,U tp){if(!enabled||!rm_active||rm_fallback
  rm_cut_states=calloc(RM_ACTIONS,sizeof(*rm_cut_states));if(!rm_cut_states){rm_abort("CUT_PRESERVATION_ALLOCATION; no custom transactions started");__leave;}
  if(!rm_require_roster_limits(RM_CAP_COMMIT))__leave;
  if(!rm_run_plan())__leave;
+ RM_WORK("POST_TRANSACTION_AUDIT",-1,-1,-1,rm_executed,rm_state->na);
  if(!rm_audit_seal()){rm_abort("POST_TRANSACTION_AUDIT_SEAL_FAILED");__leave;}
  log_line("RM18R22_ROSTER_TIMING plan_ms=%llu transactions_ms=%llu total_ms=%llu",(unsigned long long)rm18_planned_ms,(unsigned long long)(GetTickCount64()-rm18_started-rm18_planned_ms),(unsigned long long)(GetTickCount64()-rm18_started));
  rm_done=1;log_line("RM17R3 PREP_APPLIED transactions=%d; final native enrollment/charts and saved-state review still pending",rm_executed);
- }__except(EXCEPTION_EXECUTE_HANDLER){rm_abort("NATIVE_OR_PLANNER_EXCEPTION");}rm_failed_route();}
+ }__except(EXCEPTION_EXECUTE_HANDLER){rm_abort("NATIVE_OR_PLANNER_EXCEPTION");}
+ rm_capacity_report(rm_year);
+ rm_progress_stop(rm_done?"PREP_APPLIED":rm_failed||capture_fault?"FAILED":"END_WITHOUT_PREP");rm_failed_route();}
 static int rm_block(U tp,unsigned site){
  if(!enabled||!rm_active)return 0;rm_failed_route();if(rm_fallback)return 0;
  Rec t=0;int ok=0;
@@ -484,6 +576,6 @@ static void rm_after_validate(U tp){if(!rm_active)return;Rec t=0;if(!local_read(
  if(rm_validation_count==RM_TEAMS){rm_audit_phase="AFTER_PRESEASON_VALIDATE";rm_finish();rm_failed_route();if(rm_native_capacity_delegated&&!rm_failed&&!capture_fault)
    rm_event("NATIVE_CAPACITY_CYCLE_COMPLETE",0,-1,-1,rm_validation_count);
   else rm_event(rm_fallback?"PREFLIGHT_DECLINED_NATIVE_CYCLE_COMPLETE":"ANNUAL_CYCLE_COMPLETE",0,-1,-1,rm_failed?-1:rm_executed);rm_release_state();rm_active=0;FlushFileBuffers(log_file);
-  if(rm_fallback&&(!rm_native_capacity_delegated||rm_failed||capture_fault))MessageBoxW(0,L"Error code: ROSTER_PLAN_DECLINED\n\nFiles needed:\nCurrent session RM18R22 CSV, JSONL logs and receipt TXT.\nLast good Encourage Transfers save from before the error.",L"DRI+ RM18R22 - plan declined",MB_OK|MB_ICONWARNING);
+  if(rm_fallback&&(!rm_native_capacity_delegated||rm_failed||capture_fault))rm_failure_dialog("ROSTER_PLAN_DECLINED",DRI_PRODUCT_W L" | Plan declined",L"DRI could not apply the Encourage Transfers roster plan.",MB_ICONWARNING);
  }
 }

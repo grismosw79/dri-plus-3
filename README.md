@@ -1,38 +1,39 @@
-# DRI+ 3.0
+# DRI+ 3.1
 
-Dynasty Recruiting Intelligence for College Football 27. This public repository supports source review and compatibility work, including collaboration with Ace, Zip and Sdmart3.
+Dynasty Recruiting Intelligence for **College Football 27 offline dynasties**, updated for the **December 10, 2026 title update**.
 
-The starting point is **R22 TU1117 T3**, promoted to the complete November 19, 2026 release after the maintainer reported successful startup from both EA App and Steam users. The native gameplay code is unchanged from T2. T3 adds a second exact executable fingerprint to the monitor and updates the managed plugin's metadata and payload pin.
+This repository contains the source for two manager builds. The installable packages and the regular DRI+ 3.1 mod are distributed separately. GitHub's **Download ZIP** gives you source code.
 
-**This is a development source tree.** The normal installation is the complete release package, using `Plugins/DRIPlus3.dll` together with the matching 3.0 mod and a prepared offline dynasty. Building this tree does not create a newly validated public release.
+## Choose your mod manager
 
-## Start here
+| Manager | DLL version | Installation |
+| --- | --- | --- |
+| Football Mod Manager (FBMM) | **3.1.0.4** | Install the unopened `DRI-3.1-FBMM-Dec10-2026.zip` under **DLL mods** and enable `DRIPlus3-FBMM`. |
+| Frosty / MMC | **3.1.0.3** | Extract the December T2 package and put its `DRIPlus3.dll` in the manager's `Plugins` folder. |
 
-- [Build instructions](docs/BUILD.md)
-- [Compatibility review guide](docs/COMPATIBILITY.md)
-- [Current release and validation](docs/CURRENT-RELEASE.md)
-- [Open placeholder-record bug](docs/issues/001-staff28-placeholder.md)
+Use one manager per session. Enable the **regular December 10 DRI+ 3.1 mod** in that manager as well. It supplies the tuning files. Launch through the manager and wait for DRI's **Ready** message before opening a prepared offline dynasty. Back up your save before switching managers.
+
+The FBMM release uses the same DLL as FBMM T1. If you have T1 enabled, keep that copy. The message `DRI+ 3.1 | Ready | FBMM T1` is expected. FBMM's **Loaded** status tells you the DLL loaded. DRI confirms its own startup separately.
+
+## For contributors
+
+- [Current release, package checksums and supported game builds](docs/CURRENT-RELEASE.md)
+- [Build both targets and run the portable tests](docs/BUILD.md)
+- [Review compatibility and diagnose startup](docs/COMPATIBILITY.md)
+- [Validation results and remaining live checks](docs/PREPARATION-CHECKS.md)
+- [Open issue with placeholder player records](docs/issues/001-staff28-placeholder.md)
 - [Contribution workflow](CONTRIBUTING.md)
 
-## Source map
-
-| Path | Purpose |
+| Source | Responsibility |
 | --- | --- |
-| `frosty/DRIPlus3.cs`, `frosty/LaunchWatcher.cs` | Managed Frosty/MMC plugin, automatic launch, payload preparation and readiness handling |
-| `source/launcher.c`, `source/launcher_monitor.inc` | Native launcher, executable identity checks and session monitoring |
-| `source/combined.c` | Initialization and preflight coordination for native subsystems |
-| `source/r3/` | Recruiting, portal, dealbreaker grades and coaching carousel logic |
-| `source/positions_dev/` | Position changes and annual development |
-| `source/roster/` | Roster management and specialist coverage |
-| `source/capacity/`, `source/reserve/` | Roster capacity and reserve support |
-| `scripts/` | Native build, managed payload pin synchronization and portable checks |
-| `tests/`, `frosty/Tests/` | Portable native checks and managed offline checks |
-| `source/r3/Tests/`, `Emergency-Tests/` | Historical test source; some tests require additional fixtures or Windows |
+| `source/fbmm_host.c`, `source/fbmm_policy.h` | Native FBMM startup, session checks, data folders and Ready dialog |
+| `frosty/`, `source/launcher.c` | Frosty plugin, watcher and launcher |
+| `source/combined.c`, `source/launcher_monitor.inc` | Shared component startup and monitoring |
+| `source/r3/` | Recruiting, transfers, NIL, grades and coaching carousel |
+| `source/positions_dev/`, `source/roster/` | Position changes, development, roster and specialist coverage |
+| `source/capacity/`, `source/reserve/` | Enrollment capacity and reservations |
+| `scripts/`, `tests/`, `frosty/Tests/` | Build scripts, portable tests and managed checks |
 
-Of the 501 imported code files, 500 match the release source archive byte for byte. One file has only a personal attribution removed from a comment; executable code is unchanged. Original hashes and the sanitized file hash are recorded in [the source manifest](docs/release-source-manifest.json). Repository documentation and the portable test runner are new; no gameplay fix has been applied.
+The [source manifest](docs/release-source-manifest.json) records the shared release files. The [November 3.0 baseline](https://github.com/grismosw79/dri-plus-3/tree/1514cc6e9e6aebbb32e474d322f25418cc6074e7) remains available for comparison. Historical tests may require external fixtures. Game captures, user saves, private diagnostics and compiled files stay outside this tree.
 
-Captured game memory, save-derived fixture data, user diagnostics, compiled DLLs/EXEs/PDBs, old result logs and workspace-specific packaging scripts are omitted. Generated headers required by the native build are retained. Historical test code is retained for reference, but its entire suite is not self-contained.
-
-The `.fbmod`, raw FTC exports and initial save-preparation app are separate project components and are not included in this DLL source tree. FTC comparisons need the matching November 17 tuning baseline separately.
-
-The source is publicly available for review and compatibility collaboration. Changes are proposed through pull requests and reviewed by the maintainer. No open-source license has been selected.
+The source is public for review and compatibility collaboration. Submit proposed fixes through pull requests. No open-source license has been selected.

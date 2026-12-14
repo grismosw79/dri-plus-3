@@ -74,6 +74,7 @@ static void rm_repair_specialist_rooms(RMState *s) {
  /* A missing listed job goes first leaguewide. An initially thin room can
     then take one more specialist up to three, if it has an open spot. */
  for(int pass=0;pass<3&&!s->fault;pass++)for(int t=0;t<RM_TEAMS&&!s->fault;t++) {
+  RM_WORK("SPECIALIST_ROOMS",RM_ROOM_REPAIR,-1,t,pass,3);
   if(!rm_managed(s,t) || !s->t[t].config[RM_K_POS].minimum || !s->t[t].config[RM_P_POS].minimum)continue;
   int kickers=rm_count(s,t,RM_K_POS,0),punters=rm_count(s,t,RM_P_POS,0);
   int pos=pass==0?RM_P_POS:pass==1?RM_K_POS:-1;

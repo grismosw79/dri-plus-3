@@ -104,14 +104,16 @@ static void portal29_observe(Rec team,U eval,const char *site) {
   int index=matched?portal_commit_index(&plan,recruit):-1;
   int slot=index>=0?plan.entries[index].slot:0,round=index>=0?plan.entries[index].round:0;
   int offered=status>=2 && status<=4;
-  int legal=stage<5 && offered && !portal_decision(recruit,team,eval,"EXECUTION_CHECK");
+  PortalRoomIssue issue={0};
+  int legal=stage<5 && offered && !portal_decision_checked(recruit,team,eval,"EXECUTION_CHECK",&issue) && !issue.source;
   int eligible=legal?native_recruit_eligible(eval,team,recruit):0;
   int funded=legal && eligible && budget_ok && allocated>0;
   int firm=funded && index>=0 && round==1 &&
-   test29r2_portal_priority_clear(recruit,team,eval,"FIRM_FUNDING_CHECK");
+   test29r2_portal_priority_checked(recruit,team,eval,"FIRM_FUNDING_CHECK",&issue);
+  if(issue.source && !faulted)portal_weekly_projection_issue(&issue,recruit,team,legal?"FIRM_FUNDING_CHECK":"EXECUTION_CHECK");
   /* A paid primary can be conditional now: another live opening or stronger
      paid upgrade may own the capacity. Do not certify its old round number. */
-  int conditional=funded && index>=0 && !firm;
+  int conditional=funded && index>=0 && !firm && !issue.source;
 #ifdef DRI_EMULATION_TEST
   if(portal29_test_witness_count<MAX_BOARD) {
    portal29_test_witness[portal29_test_witness_count].rid=row(recruit);
@@ -119,7 +121,7 @@ static void portal29_observe(Rec team,U eval,const char *site) {
   }
 #endif
   if(matched && index>=0 && !faulted)t36_paid_witness(team,target,recruit,eval,&now,plan.entries[index].pos,slot,firm,conditional,site);
-  if(!strcmp(site,"POST_FUNDING"))t36_recovery_witness(recruit,team,eval,funded,firm);
+  if(!issue.source && !faulted && !strcmp(site,"POST_FUNDING"))t36_recovery_witness(recruit,team,eval,funded,firm);
   funded_count+=funded;firm_count+=firm;conditional_count+=conditional;
   log_line("PORTAL29_FUNDING_WITNESS,%s,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s",
    site,year,type,week,tid,row(recruit),stage,offered,target_hours_raw,allocated,mask,delta,slot,round,legal,eligible,funded,firm,conditional,budget_ok,

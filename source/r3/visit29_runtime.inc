@@ -46,8 +46,8 @@ static int visit29_observed[7];
 __declspec(dllexport) void DriTestVisit29Observation(int *out) {memcpy(out,visit29_observed,sizeof(visit29_observed));}
 __declspec(dllexport) void DriTestVisit29ObservationReset(void) {memset(visit29_observed,0,sizeof(visit29_observed));}
 __declspec(dllexport) void DriTestVisit29ObserveHooks(U *out) {
- ResumeVisit29Eligible=game_base+0x08177b43;SkipVisit29Eligible=game_base+0x08177c76;
- ResumeVisit29Completed=game_base+0x081a401a;SkipVisit29Completed=game_base+0x081a405a;
+ ResumeVisit29Eligible=game_base+0x0817d383;SkipVisit29Eligible=game_base+0x0817d4b6;
+ ResumeVisit29Completed=game_base+0x081a98aa;SkipVisit29Completed=game_base+0x081a98ea;
  out[0]=(U)HookVisit29Eligible;out[1]=(U)HookVisit29Completed;
 }
 #endif

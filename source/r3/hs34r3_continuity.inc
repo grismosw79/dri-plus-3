@@ -72,7 +72,7 @@ static int hs34r4_preloaded_disk(Hs34R3Disk *d,Rec team,U eval) {
  *d=p->disk;return 1;
 }
 static int hs34r3_path(wchar_t path[1024],const Hs34R3Disk *d) {
- DWORD n=GetModuleFileNameW(self_module,path,800);if(!n||n>=800)return 0;
+ DWORD n=DriDataFile(path,800);if(!n||n>=800)return 0;
  while(n&&path[n-1]!=L'\\')n--;
  if(swprintf(path+n,1024-n,L"HS-Plan-Cache")<0)return 0;
  if(!CreateDirectoryW(path,0)&&GetLastError()!=ERROR_ALREADY_EXISTS)return 0;

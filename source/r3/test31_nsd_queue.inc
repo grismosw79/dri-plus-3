@@ -65,6 +65,14 @@ static int test31_nsd_queue_validate(U map,U eval) {
  }
  for(unsigned i=0;i<PORTAL_CLEANUP_SLOTS;i++)if(destinations[i].used && !destinations[i].stage){failure="accepted_destination_not_queued";goto done;}
  for(unsigned i=0;i<used;i++)if(q(plan[i].vector)!=plan[i].begin || q(plan[i].vector+8)!=plan[i].end){failure="vector_changed";goto done;}
+ /* All destination and stage checks above have completed. Only retained,
+    signed transfers may now publish their contract owner to native finance. */
+ for(unsigned i=0;i<used;i++) {
+  Test31NsdQueue *p=&plan[i];
+  for(unsigned j=0;j<p->count;j++)if(p->keep[j] && !winner_nil_prepare((Rec)q(p->begin+j*8),p->tid,eval)){
+   failure="winning_nil_owner";goto done;
+  }
+ }
  for(unsigned i=0;i<used;i++) {
   Test31NsdQueue *p=&plan[i];U out=p->begin;
   for(unsigned j=0;j<p->count;j++) {

@@ -21,7 +21,7 @@ static __declspec(noinline) int read_all(Rec p,int out[RM_FIELD_COUNT]) {
     for(unsigned j=0;j<3;j++)if(!local_read(dvt+0xf8+8*j,fn+j,8)||!code_pointer(fn[j]))return 0;
     for(unsigned i=0;i<RM_FIELD_COUNT;i++){
         const RMField*f=fields_Player+i;if(f->index>=(unsigned)count||f->kind<1||f->kind>3)return 0;
-        U field=((U(*)(U,unsigned))(game_base+0x8055d60))(type,f->index);if(field==0xffffffffu)return 0;
+        U field=((U(*)(U,unsigned))(game_base+0x805b5c0))(type,f->index);if(field==0xffffffffu)return 0;
         out[i]=f->kind==1?((unsigned char(*)(U,uint32_t,U))fn[0])(data,row,field)!=0:((int(*)(U,uint32_t,U))fn[f->kind-1])(data,row,field);
     }return 1;
 }
@@ -63,9 +63,9 @@ static __declspec(noinline) int role_grade(Rec module,Rec p,int type,int *grade)
     if(!local_read((U)p,&vt,8)||!local_read(vt+0x38,&fn,8)||!code_pointer(fn))return 0;
     typ=((U(*)(Rec))fn)(p);if(!typ)return 0;
     wrapper[0]=0;wrapper[1]=(U)p;wrapper[2]=typ;
-    ((void(*)(U*,int*))(game_base+0x8592d40))(wrapper,attributes);
+    ((void(*)(U*,int*))(game_base+0x85985e0))(wrapper,attributes);
     for(unsigned i=0;i<57;i++)if(attributes[i]<0 || attributes[i]>100)return 0;
-    ((void(*)(Rec,Rec*,int,int*,int*,unsigned char,int))(game_base+0x8384910))(module,&p,type,attributes,grades,1,-1);
+    ((void(*)(Rec,Rec*,int,int*,int*,unsigned char,int))(game_base+0x838a1d0))(module,&p,type,attributes,grades,1,-1);
     if(grades[0]<1 || grades[0]>99)return 0;
     *grade=grades[0];return 1;
 }
@@ -76,7 +76,7 @@ static __declspec(noinline) int array_replace(Rec a,unsigned index,Rec p) {
     U data,vt,fn;int ok=0;
     if(index>=array_count(a)||!local_read((U)a+0x10,&data,8)||!local_read(data,&vt,8)||!local_read(vt+0x160,&fn,8)||!code_pointer(fn))return 0;
     /* Native reference setter takes an owned/borrowed Rec HOLDER, not Rec. */
-    ((void(*)(Rec,U,Rec*))(game_base+0x805e530))(a,index,&p);
+    ((void(*)(Rec,U,Rec*))(game_base+0x8063d90))(a,index,&p);
     Rec after=array_at(a,index,&ok);int match=ok&&same_record(after,p);release(after);return match;
 }
 static void pilot_clear(void) {
@@ -121,7 +121,7 @@ static int convert_preserving(Rec manager,Rec team,int i,int newpos,int newtype,
         for(unsigned k=0;k<6;k++)expected[field_slot(cap_names[k])]=before[field_slot(cap_names[map->cap[k]])];
     }
     player_snapshot("POSITION_BEFORE",p,rm_inputs[i].source,0,0);
-    ((void(*)(Rec,Rec*,Rec*,int,int,Rec*))(game_base+0x8612da0))(manager,&team,&p,newpos,newtype,&nil);
+    ((void(*)(Rec,Rec*,Rec*,int,int,Rec*))(game_base+0x8618650))(manager,&team,&p,newpos,newtype,&nil);
     release(nil);player_snapshot("POSITION_NATIVE_AFTER",p,rm_inputs[i].source,0,0);
     if(!read_all(p,after))return 0;
     for(unsigned k=0;k<RM_FIELD_COUNT;k++)if(after[k]!=expected[k]) {
