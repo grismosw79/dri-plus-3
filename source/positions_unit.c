@@ -1,3 +1,4 @@
+#include "fbmm_host.h"
 #define DriInitialize Rm18PositionsInitialize
 #define DriDisable Rm18PositionsDisable
 #define DriDiagnosticInfo Rm18PositionsDiagnosticInfo

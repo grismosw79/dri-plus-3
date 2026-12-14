@@ -2,14 +2,12 @@
 #define DRI_GAME_IDENTITY_H
 #include <string.h>
 
-/* Existing qualified TU1117 executable. */
-static const char GAME_HASH[] = "3bc0317b57735ae9615051ea00c8840b0bcf895fdcfc7e8738c6565423f764c0";
-/* Same fingerprint reported by two Steam/MMC users. T3 is a test build:
-   full native capture comparison and live qualification are still pending.
-   Accepting this identity never skips DriInitialize or any native guard. */
-static const char GAME_HASH_STEAM_MMC[] = "ed6b60934e818e291fd6802988f6dd64353f533d2410a2e03d95b2beeb5bc471";
+/* Both December 10 captures share the same guarded DRI+ 3.1 runtime.
+   Every launch must still pass the runtime hash and all native checks. */
+static const char GAME_HASH[] = "90ccbc56dc1b491d977e70bcb056fe508be943458fa0ef79315a32eb85a4c8cf";
+static const char GAME_HASH_STEAM[] = "4775ba59bf6990e882b971082baa837a0aa3850717d9c40648e357bddd7705bd";
 
 static int supported_game_hash(const char *digest) {
-    return digest && (!strcmp(digest,GAME_HASH) || !strcmp(digest,GAME_HASH_STEAM_MMC));
+    return digest && (!strcmp(digest,GAME_HASH) || !strcmp(digest,GAME_HASH_STEAM));
 }
 #endif

@@ -1,0 +1,28 @@
+#include <windows.h>
+1 VERSIONINFO
+ FILEVERSION 3,1,0,4
+ PRODUCTVERSION 3,1,0,4
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "CompanyName", "DRI+"
+   VALUE "FileDescription", "DRI+ 3.1 for Football Mod Manager - offline dynasty"
+   VALUE "FileVersion", "3.1.0.4"
+   VALUE "InternalName", "DRIPlus3-FBMM"
+   VALUE "OriginalFilename", "DRIPlus3-FBMM.dll"
+   VALUE "ProductName", "Dynasty Recruiting Intelligence 3.1 - FBMM T1"
+   VALUE "ProductVersion", "3.1.0.4"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
