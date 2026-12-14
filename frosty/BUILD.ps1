@@ -9,8 +9,8 @@ $refs = @('FrostyCore.dll','FrostySdk.dll') | ForEach-Object {
     (Resolve-Path -LiteralPath (Join-Path $MmcFolder $_)).Path
 }
 $payloads = [ordered]@{
-    'DRIPlus3-RM18R22.dll' = 'd3899e8cd372ca73ce53adcc6e6a8919c06d3082e91174f51284c8775ffebfce'
-    'DRIPlus3-RM18R22.exe' = 'a4cff9e12840b44d0833aca7645e8ab0fd0a9d604a4f2087ff5ab1fc45664144'
+    'DRIPlus3-RM18R22.dll' = '2eb8c637c0f63946930b2d03ad521200f69acff3af350da3e91c4144f3711c59'
+    'DRIPlus3-RM18R22.exe' = '04312c690947a9b2a14136b0ec5a658c8cd21149fe8e24177238b020dbc05df0'
 }
 $arguments = @('/nologo','/optimize+','/target:library','/platform:x64','/filealign:512')
 $arguments += $refs | ForEach-Object { '/reference:' + $_ }
