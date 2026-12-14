@@ -58,8 +58,8 @@ static int ReadFile(HANDLE h,void *out,DWORD capacity,DWORD *got,void *o){
 static DWORD WaitForSingleObject(HANDLE h,DWORD ms){assert(h==GAME&&ms==1000&&++waits<10);if(exit_append){add(0,exit_append);exit_append=0;}return wait_fail?WAIT_FAILED:WAIT_OBJECT_0;}
 static int CloseHandle(HANDLE h){assert((uintptr_t)h>=10&&(uintptr_t)h<=12);closed++;return 1;}
 static int MessageBoxW(HANDLE owner,const wchar_t *text,const wchar_t *title,DWORD flags){
- assert(!owner&&!wcscmp(title,L"DRI+ RM18R22 | Runtime stopped")&&flags==(MB_OK|MB_ICONERROR|MB_SETFOREGROUND|MB_TOPMOST));
- assert(wcslen(text)<450);wcscpy(message,text);alerts++;return 1;
+ assert(!owner&&!wcscmp(title,L"DRI+ 3.1 | Runtime stopped")&&flags==(MB_OK|MB_ICONERROR|MB_SETFOREGROUND|MB_TOPMOST));
+ assert(wcslen(text)<500);wcscpy(message,text);alerts++;return 1;
 }
 #include "../source/launcher_monitor.inc"
 static int checks;
@@ -75,7 +75,7 @@ int main(void){
  const char *fault="FAULT,PP28_refresh,0xc0000005,behavior_disabled_restart_game\n";
  char a[100],b[100];
  for(size_t split=1;split<strlen(fault);split++){
-  reset();memcpy(a,fault,split);a[split]=0;strcpy(b,fault+split);add(0,a);add(0,b);run(16,L"PP28_refresh / 0xc0000005");
+  reset();memcpy(a,fault,split);a[split]=0;strcpy(b,fault+split);add(0,a);add(0,b);run(16,L"PP28_refresh / 0xc0000005");assert(wcsstr(message,L"Pro Potential")&&wcsstr(message,L"access violation"));
  }
  reset();add(0,"MODE,0\nMODE,1\n");exit_append=fault;run(16,L"PP28_refresh / 0xc0000005");assert(waits==1);
  reset();add(0,"DISABLED,intentional\n");run(0,0);assert(waits==0);
@@ -89,8 +89,10 @@ int main(void){
   reset();read_fail=i;run(17,read_code[i]);
  }
  reset();wait_fail=1;run(17,L"MONITOR_PROCESS_WAIT_FAILED");
- reset();add(1,"{\"event\":\"STATUS\",\"message\":\"CAPTURE_FAILED fixture details\"}\n");run(16,L"DEVELOPMENT_PROCESSING_FAILED");
- reset();add(2,"{\"event\":\"STATUS\",\"message\":\"RM17R3 FAILED_DISCARD_BRANCH fixture details\"}\n");run(16,L"ROSTER_PROCESSING_FAILED");
+ reset();add(1,"{\"event\":\"STATUS\",\"message\":\"CAPTURE_FAILED fixture details\"}\n");run(16,L"DEVELOPMENT_PROCESSING_FAILED");assert(wcsstr(message,L"fixture details"));
+ reset();add(2,"{\"event\":\"STATUS\",\"message\":\"RM17R3 FAILED_DISCARD_BRANCH fixture details\"}\n");run(16,L"ROSTER_PROCESSING_FAILED");assert(wcsstr(message,L"fixture details"));
+ reset();add(0,"FAULT,CAR35_SIGN_INVARIANT,coach_row=75,role=0,offered=4,final=0,remaining=0,raw=0x1234\n");run(16,L"CAR35_SIGN_INVARIANT");
+ assert(wcsstr(message,L"years offered 4") && wcsstr(message,L"coach row 75") && !wcsstr(message,L"0x1234"));
  char code[192];dri_fault_code("FAULT,bad\ncode,0xc0000005",code);assert(!strcmp(code,"RUNTIME_FAULT"));
  dri_fault_code("FAULT,portal_HS30_preference_identity,behavior_disabled",code);assert(!strcmp(code,"portal_HS30_preference_identity"));
  printf("PASS %d actual release-monitor scenarios plus malformed/identity code checks; mocked Win32, no GUI claim\n",checks);
