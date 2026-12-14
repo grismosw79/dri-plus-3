@@ -80,7 +80,7 @@ static int t36_accept_opening(U manager, Rec recruit, Rec team, Rec target, int 
                     scalar(entries[i], 1, 0x100) != next_points[i])
                     __leave;
             t36_immediate = 1;
-            ((void (*)(U, Rec *, Rec *, void *))(game_base + 0x08156380))(manager, &target, &team, 0);
+            ((void (*)(U, Rec *, Rec *, void *))(game_base + 0x0815bbc0))(manager, &target, &team, 0);
             accepted = !faulted && scalar(recruit, 9, 0x108) == 5;
         } __finally {
             t36_immediate = 0;

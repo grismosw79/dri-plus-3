@@ -27,7 +27,7 @@ typedef struct {
 static const int t36_pair[22] = {-1, -1, -1, -1, -1, 9,  8,  -1, 6,  5,  11,
                                  10, -1, 15, -1, 13, -1, -1, -1, -1, -1, -1};
 static int t36_year(Rec p) { return 1 + (int)scalar(p, 242, 0x108) + (scalar(p, 234, 0x108) == 3); }
-static int t36_config(Rec t, int *ideal, int *starter, int *useful) {
+static int t36_config(Rec t, int *ideal, int *starter, int *useful, int minimum_one) {
     static const int fields[22] = {5, 2, 1, 9, 8, 4, 3, 0, 6, 7, 3, 6, 1, 4, 5, 7, 0, 2, 8, 1, 6, 4};
     Rec cfg = reference(t, 64);
     if (!cfg)
@@ -43,7 +43,7 @@ static int t36_config(Rec t, int *ideal, int *starter, int *useful) {
             starter[p] = (int)scalar(e, 0, 0x100) + (int)scalar(e, 4, 0x100);
             if (ideal[p] < 0 || ideal[p] > 30 || starter[p] < 0 || starter[p] > 11)
                 ok = 0;
-            if (ideal[p] && !starter[p])
+            if (minimum_one && ideal[p] && !starter[p])
                 starter[p] = 1;
             PortalQuality q0 = {.pos = p, .ideal = ideal[p], .starters = starter[p]};
             useful[p] = dri_portal_useful_depth(&q0);
@@ -120,25 +120,25 @@ static int t36_courtesy(T36Player *a, T36Player *b) {
     return a->year != b->year ? a->year > b->year : a->id < b->id;
 }
 static int t36_leave(U eval, Rec requests, Rec player) {
-    U population = array_count(requests), cap = ((U(*)(Rec))(game_base + 0x03803800))(requests);
+    U population = array_count(requests), cap = ((U(*)(Rec))(game_base + 0x03806dd0))(requests);
     if (population >= cap)
         return 0;
     Rec record = 0;
     U arr_table = q((U)requests + 0x10);
-    ((Rec * (*)(Rec *, U, U))(game_base + 0x0843eca0))(&record, q(arr_table + 0x10), schema(requests));
+    ((Rec * (*)(Rec *, U, U))(game_base + 0x08444540))(&record, q(arr_table + 0x10), schema(requests));
     if (!record)
         return 0;
-    ((void (*)(Rec, U, Rec *))(game_base + 0x0805e530))(record, field(schema(record), 4), &player);
+    ((void (*)(Rec, U, Rec *))(game_base + 0x08063d90))(record, field(schema(record), 4), &player);
     /* A CPU roster-management exit is affirmative. Native leave type 11 supplies
        the Playing Time UI text. The trace separately identifies encouragement. */
     portal_recovery_scalar(record, 2, 11);
     portal_recovery_scalar(record, 1, 2);
-    ((void (*)(Rec, Rec *))(game_base + 0x08045d30))(requests, &record);
+    ((void (*)(Rec, Rec *))(game_base + 0x0804b590))(requests, &record);
     Rec last = array_count(requests) == population + 1 ? array_at(requests, population) : 0;
     int ok = portal_same_record(last, record);
     release(last);
     if (ok)
-        ((void (*)(U, Rec *))(game_base + 0x03811c80))(eval + 0x468, &record);
+        ((void (*)(U, Rec *))(game_base + 0x03815250))(eval + 0x468, &record);
     release(record);
     return ok;
 }
@@ -177,7 +177,7 @@ static void t36_position_release(U eval, Rec team, Rec requests, const int *stat
         return;
     }
     int target[22], starters[22], rotation[22], count[22] = {0}, young[22] = {0}, max_down[3] = {0};
-    if (!t36_config(team, target, starters, rotation))
+    if (!t36_config(team, target, starters, rotation, 1))
         return;
     T36Player v[260] = {0};
     int nv = 0, valid = 1;
@@ -313,7 +313,7 @@ static void t36_position_release(U eval, Rec team, Rec requests, const int *stat
 }
 #include "test36r3_plv.inc"
 static void t36_plv(U eval, unsigned char arg) {
-    ((void (*)(U, unsigned char))(game_base + 0x0842ebe0))(eval, arg);
+    ((void (*)(U, unsigned char))(game_base + 0x08434480))(eval, arg);
     if (mode != 1 || faulted || !eval)
         return;
     __try {

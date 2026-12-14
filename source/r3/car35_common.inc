@@ -1,9 +1,9 @@
 #include "car35_policy.h"
 #define CAR35_TEXT_RVA 0x1000u
-#define CAR35_TEXT_SIZE 0x0a3b4060u
-#define CAR35_GATE_RVA 0x0834eea0u
-#define CAR35_CAPACITY_RVA 0x0832cce0u
-#define CAR35_SCORE_RVA 0x0832c610u
+#define CAR35_TEXT_SIZE 0x0a3c0a00u
+#define CAR35_GATE_RVA 0x08354760u
+#define CAR35_CAPACITY_RVA 0x083325a0u
+#define CAR35_SCORE_RVA 0x08331ed0u
 static volatile LONG car35_event_count;
 static int car35_local_read(uintptr_t p,void *out,size_t n) {
     SIZE_T got=0;return p && ReadProcessMemory(GetCurrentProcess(),(void*)p,out,n,&got) && got==n;
@@ -21,7 +21,7 @@ static int car35_record_field(void *record,unsigned index,int kind,int *out) {
     type=((uintptr_t(*)(void*))getter)(record);
     if(!type || !car35_local_read(type+0xd0,&cache,8) || !car35_local_read(type+0xd8,&count,2) ||
        count<=0 || index>=(unsigned)count || !cache) return 0;
-    field=((uintptr_t(*)(void*,unsigned))(game_base+0x08055d60u))((void*)type,index);
+    field=((uintptr_t(*)(void*,unsigned))(game_base+0x0805b5c0u))((void*)type,index);
     if(field==0xffffffffu)return 0;
     if(!car35_local_read((uintptr_t)record+0x10,&data,8) || !data ||
        !car35_local_read((uintptr_t)record+0x18,&row,4) ||
@@ -46,7 +46,7 @@ static int car35_record_reference_present(void *record,unsigned index,int *out) 
     type=((uintptr_t(*)(void*))getter)(record);
     if(!type || !car35_local_read(type+0xd0,&cache,8) || !car35_local_read(type+0xd8,&count,2) ||
        count<=0 || index>=(unsigned)count || !cache) return 0;
-    field=((uintptr_t(*)(void*,unsigned))(game_base+0x08055d60u))((void*)type,index);
+    field=((uintptr_t(*)(void*,unsigned))(game_base+0x0805b5c0u))((void*)type,index);
     if(field==0xffffffffu)return 0;
     if(!car35_local_read((uintptr_t)record+0x10,&data,8) || !data ||
        !car35_local_read((uintptr_t)record+0x18,&row,4) || !car35_local_read(data,&data_vtable,8) ||
@@ -69,7 +69,7 @@ static void *car35_retain_reference(void *record,unsigned index) {
     if(!record || !car35_local_read((uintptr_t)record,&vt,8) || !car35_local_read(vt+0x38,&getter,8) || !car35_code_pointer(getter))return NULL;
     type=((uintptr_t(*)(void*))getter)(record);
     if(!type || !car35_local_read(type+0xd8,&count,2) || count<=0 || index>=(unsigned)count)return NULL;
-    field=((uintptr_t(*)(void*,unsigned))(game_base+0x08055d60u))((void*)type,index);
+    field=((uintptr_t(*)(void*,unsigned))(game_base+0x0805b5c0u))((void*)type,index);
     if(field==0xffffffffu || !car35_local_read((uintptr_t)record+0x10,&data,8) || !data ||
        !car35_local_read((uintptr_t)record+0x18,&row,4) || !car35_local_read(data,&dv,8) ||
        !car35_local_read(dv+0x128,&reader,8) || !car35_code_pointer(reader))return NULL;

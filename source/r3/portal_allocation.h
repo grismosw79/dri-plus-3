@@ -4,6 +4,7 @@
 #include <string.h>
 #include "portal_policy.h"
 #include "portal_pursuit.h"
+#include "portal_jobs.h"
 #include "rc4_qb_policy.h"
 #ifndef DRI_RC4_ELITE
 #define DRI_RC4_ELITE(rec) 0
@@ -34,8 +35,9 @@ typedef struct {
  int raw_ovr;
  /* Test29 market metadata changes selection only; immutable native scores
     and native stage totals remain available for exact funding conservation. */
- int crowd_penalty,crowd_defer,crowd_admitted,coverage_priority;
+ int crowd_penalty,crowd_defer,crowd_admitted,coverage_priority,cover_nominee;
  int backup_penalty,market_known,market_planned,market_primary,market_protected;
+ int placement,job_rank,job_fit;
 } PortalChoice;
 typedef struct {
  int pos,role,rank,deficit,min_ovr,vacancy,ordinal,first;
@@ -46,7 +48,9 @@ static void dri_portal_sort_openings(PortalOpening *out,int n) {
   PortalOpening x=out[j];int k=j;
   while(k>0) {
    PortalOpening *y=&out[k-1];int before;
-   if(x.vacancy!=y->vacancy)before=x.vacancy>y->vacancy;
+   if(x.flex!=y->flex)before=x.flex<y->flex;
+   else if((x.role==1)!=(y->role==1))before=x.role==1;
+   else if(x.vacancy!=y->vacancy)before=x.vacancy>y->vacancy;
    else if(x.ordinal!=y->ordinal)before=x.ordinal<y->ordinal;
    else if(x.role!=y->role)before=x.role<y->role;
    else if(x.deficit!=y->deficit)before=x.deficit>y->deficit;
@@ -176,7 +180,6 @@ static inline void dri_portal_project_add(PortalQuality *q,int ovr) {dri_portal_
    changed here and no native record is written. */
 static int dri_portal_planned_pursuit_percent(const PortalChoice *p,const PortalChoice *pool,int n,
                                             const PortalQuality rooms[22],int prestige) {
- if(p->offered || p->market_protected || p->coverage_priority)return 100;
  PortalQuality q=rooms[p->pos];
  for(int j=0;j<n && q.count<192;j++) {
   const PortalChoice *other=&pool[j];
@@ -184,97 +187,57 @@ static int dri_portal_planned_pursuit_percent(const PortalChoice *p,const Portal
      (p->slot>0 && other->slot==p->slot))continue;
   dri_portal_project_add_candidate(&q,other->ovr,other->raw_ovr);
  }
- return dri_portal_choice_pursuit_percent(p,&q,prestige);
+ int percent=dri_portal_choice_pursuit_percent(p,&q,prestige);
+ int fit=p->job_rank?dri_job_fit(&q,prestige,p->job_rank,p->ovr):100;
+ return fit<percent?fit:percent;
 }
-/* Build distinct additions. A starter addition also fills one headcount vacancy;
-   do not count those as two separate players. At most the unchanged room policy's
-   remaining additions are planned. A full, adequate room has only optional work. */
+/* Build jobs without consulting the list of players who happen to be available.
+   Insert a typical peer only to enumerate multiple independent room openings.
+   Actual candidates and all earlier secured arrivals govern selection below. */
 static int dri_portal_openings(const PortalQuality rooms[22],int prestige,PortalOpening out[682]) {
- int n=0;
+ int n=0,tier=dri_group(prestige);
  for(int pos=0;pos<22;pos++) {
-  const PortalQuality *q=&rooms[pos];int v=q->ideal-q->count-q->hs_reserved;if(v<0)v=0;
-  int limit=(q->base_count>q->ideal?q->base_count:q->ideal)+1-q->count-q->hs_reserved;
-  if(!q->ideal || limit<=0 || q->count>=192)continue;
-  int ranks=dri_portal_useful_depth(q);
-  int k=0;
-  for(int rank=0;rank<ranks && k<limit;rank++) {
-   int cur=rank<q->count?q->rating[rank]:0;
-   int deficit=dri_quality_floor[dri_group(prestige)][pos][rank]-cur*4;
-   if(deficit<=0 || (rank<q->count && q->incoming[rank]))continue;
-   out[n++]=(PortalOpening){pos,rank<q->starters?1:2,rank+1,deficit,cur+3,k<v,k+1,-1,0};k++;
-  }
-  while(k<v && k<limit) {
-   int rank=q->count+k;
-   out[n++]=(PortalOpening){pos,rank<q->starters?1:rank<dri_portal_useful_depth(q)?2:3,rank+1,0,0,1,k+1,-1,0};k++;
+  PortalQuality q=rooms[pos];DriPortalJob job;
+  for(int i=0;i<22 && dri_next_job(&q,prestige,&job);i++) {
+   out[n++]=(PortalOpening){pos,job.role,job.rank,job.deficit,job.minimum,job.quantity,job.ordinal,-1,0};
+   int typical=dri_role_bands[tier][pos][job.rank-1].typical;
+   int estimate=typical?(typical+3)/4:job.minimum;
+   if(estimate<job.minimum)estimate=job.minimum;
+   dri_portal_project_add_candidate(&q,estimate,estimate);
   }
  }
- /* Cover positions before their additional slots; vacancies precede full-room
-    upgrades. Within a coverage pass, prefer starter, backup, then depth. */
- dri_portal_sort_openings(out,n);
- return n;
+ dri_portal_sort_openings(out,n);return n;
 }
-/* An adequate matrix floor must not hide a material useful upgrade. Promote one
-   existing addition, or add one optional addition within the original cap,
-   only when the actual eligible pool contains such an upgrade. A promoted
-   addition still fills its headcount vacancy; it is never counted twice. */
-static int dri_portal_upgrade_openings(const PortalChoice *a,int n,const PortalQuality rooms[22],
-                                      int prestige,PortalOpening *needs,int nn) {
- for(int pos=0;pos<22;pos++) {
-  const PortalQuality *q=&rooms[pos];int first=-1,has_starter=0,count=0,best=-1,rank=0;
-  for(int j=0;j<nn;j++)if(needs[j].pos==pos) {
-   count++;if(needs[j].role==1)has_starter=1;
-   if(first<0 || needs[j].ordinal<needs[first].ordinal)first=j;
-  }
-  if(!q->ideal || q->count>=192)continue;
-  for(int j=0;j<n;j++) {
-   if(a[j].pos!=pos || a[j].score<=0 || dri_quality_block_candidate(q,prestige,a[j].ovr,a[j].raw_ovr))continue;
-   /* H3: a healthy room's real quantity vacancy must not become a mandatory
-      premium-backup upgrade merely because that expensive candidate exists.
-      The ordinary opening still compares every legal candidate, including
-      the premium player when it is the sole viable option. */
-   if(first>=0 && needs[first].vacancy &&
-      dri_portal_choice_pursuit_percent(&a[j],q,prestige)<100)continue;
-   int k=dri_quality_rank_candidate(q,prestige,a[j].ovr,a[j].raw_ovr);
-   if(!k)k=dri_portal_quality_depth_rank(q,prestige,a[j].ovr);
-   if(k<1 || k>dri_portal_useful_depth(q) || (has_starter && k<=q->starters))continue;
-   /* A previously planned useful-role repair already covers the same single
-      addition. Promote weaker/depth work, never manufacture a second seat. */
-   if(first>=0 && needs[first].role<=(k<=q->starters?1:2))continue;
-   if(best<0 || (k<=q->starters && rank>q->starters) ||
-      ((k<=q->starters)==(rank<=q->starters) && dri_portal_fit_before(&a[j],&a[best]))){best=j;rank=k;}
-  }
-  if(best<0)continue;
-  int current=rank<=q->count?q->rating[rank-1]:0;
-  if(first<0) {
-   int limit=(q->base_count>q->ideal?q->base_count:q->ideal)+1-q->count-q->hs_reserved;
-   if((count>=limit && !dri_portal_quality_depth_rank(q,prestige,a[best].ovr)) || nn>=682)continue;
-   first=nn++;needs[first]=(PortalOpening){pos,rank<=q->starters?1:2,rank,0,0,q->count+q->hs_reserved<q->ideal,1,-1,0};
-  }
-  needs[first].role=rank<=q->starters?1:2;needs[first].rank=rank;
-  needs[first].min_ovr=dri_portal_upgrade_minimum(q,prestige,rank-1);
-  int quality_min=dri_portal_quality_depth_minimum(q,prestige);
-  if(quality_min<needs[first].min_ovr)needs[first].min_ovr=quality_min;
-  needs[first].deficit=4*(a[best].ovr-current);
+/* A wider seat is available solely to individually identified placement
+   candidates. A second candidate cannot create a second copy of the seat. */
+static int dri_portal_placement_openings(const PortalChoice *a,int n,const PortalQuality rooms[22],
+                                        int prestige,PortalOpening *jobs,int nn) {
+ int present[22]={0};
+ for(int j=0;j<nn;j++)present[jobs[j].pos]=1;
+ for(int i=0;i<n;i++){
+  const PortalChoice *p=&a[i];
+  if(!p->placement || p->score<=0 || p->pos<0 || p->pos>=22 || present[p->pos])continue;
+  DriPortalJob job;
+  if(!dri_placement_for(&rooms[p->pos],prestige,p->ovr,p->raw_ovr,p->placement,&job))continue;
+  jobs[nn++]=(PortalOpening){p->pos,job.role,job.rank,0,0,job.quantity,job.ordinal,-1,1};
+  present[p->pos]=1;
  }
- dri_portal_sort_openings(needs,nn);return nn;
+ dri_portal_sort_openings(jobs,nn);return nn;
 }
-/* Only the bounded 83/84-position-ideal flex seats supplement quality needs.
-   Healthy full rooms no longer manufacture 80+ rotation upgrade openings. */
-static int dri_portal_extra_openings(const PortalChoice *a,int n,const PortalQuality rooms[22],
-                                     int prestige,PortalOpening *needs,int nn) {
- /* Flex candidates are ordinary useful depth, with no extra quality bonus.
-    The complete-team budget is consumed only by selected primary additions. */
- if(dri_portal_flex_budget(rooms)>0)for(int pos=0;pos<22 && nn<682;pos++) {
-  const PortalQuality *q=&rooms[pos];if(!q->flex_allowed)continue;
-  int useful=0,count=0;
-  for(int j=0;j<n;j++)if(a[j].pos==pos && a[j].score>0 &&
-   !dri_quality_block_candidate(q,prestige,a[j].ovr,a[j].raw_ovr) &&
-   dri_portal_flex_candidate(q,a[j].ovr)){useful=1;break;}
-  if(!useful)continue;
-  for(int z=0;z<nn;z++)if(needs[z].pos==pos)count++;
-  needs[nn++]=(PortalOpening){pos,3,q->count+1,0,q->rating[q->count-1],0,count+1,-1,1};
+static int dri_portal_job_value(const PortalChoice *p,const PortalQuality *q,int prestige,
+                               const PortalOpening *job,int primary) {
+ int value=primary?dri_portal_value(p,q,prestige):
+  (int)((int64_t)dri_portal_value_unpenalized(p,q,prestige)*(100-p->backup_penalty)/100);
+ if(value<=0)return 0;
+ int rank=job->flex && !job->vacancy?dri_job_role_rank(q,p->ovr):job->rank;
+ int fit=dri_job_fit(q,prestige,rank,p->ovr);
+ if(fit<100 && rank>q->starters){
+  int ignored,bonus=dri_quality_bonus_candidate(q,prestige,p->ovr,p->raw_ovr,&ignored);
+  /* A weak incumbent elsewhere in the room should not earn a candidate
+     an uncapped quality bonus for filling this reserve job. */
+  if(bonus>75)value=(int)((int64_t)value*(p->native_base+75)/(p->native_base+bonus));
  }
- dri_portal_sort_openings(needs,nn);return nn;
+ return dri_portal_pursuit_scale(value,fit);
 }
 /* Rebuild an alternative's room with the other SELECTED primary additions.
    Exclude the primary for this opening; no fallback is a secured addition. */
@@ -328,6 +291,27 @@ static int dri_portal_preserves_plans(const PortalChoice *candidate,const Portal
  }
  return 1;
 }
+/* A school has at most one nominated late primary. Give its verified job
+   the first available funding turn after already-offered primaries, earned
+   races and ordinary starter priorities. All existing slots and weights
+   are assigned before this call, including the board capacity boundary. */
+static void dri_portal_fund_nominee(PortalChoice *pool,int n,int capacity) {
+ PortalChoice *nominee=0;
+ for(int i=0;i<n;i++)if(pool[i].cover_nominee && pool[i].round==1 &&
+    pool[i].priority>0 && pool[i].priority<=capacity && pool[i].plan_score>0){
+  nominee=pool+i;break;
+ }
+ if(!nominee)return;
+ int old=nominee->priority,first=1;
+ for(int i=0;i<n;i++){
+  PortalChoice *p=pool+i;
+  if(p->priority>0 && p->priority<old && (dri_portal_competitive(p) ||
+      (p->round==1 && (p->offered || p->role==1))) && first<=p->priority)first=p->priority+1;
+ }
+ if(first==old)return;
+ for(int i=0;i<n;i++)if(pool[i].priority>=first && pool[i].priority<old)pool[i].priority++;
+ nominee->priority=first;
+}
 /* Test14: cover true vacancies first, preserve competitive vacancy fallbacks,
    then cover other vacancy fallbacks before optional upgrades. Reprice every
    candidate against the actual opening as preceding primaries change the room.
@@ -338,11 +322,10 @@ static void dri_portal_order(PortalChoice *a,int n,int capacity,const PortalQual
  memcpy(base,rooms,sizeof(base));dri_portal_refresh_budget(base,prestige);
  memcpy(projected,base,sizeof(projected));
  int nn=dri_portal_openings(base,prestige,needs),order=0;
- nn=dri_portal_upgrade_openings(a,n,base,prestige,needs,nn);
- nn=dri_portal_extra_openings(a,n,base,prestige,needs,nn);
+ nn=dri_portal_placement_openings(a,n,base,prestige,needs,nn);
  for(int z=0;z<nn;z++)fallback[z]=-1;
  for(int j=0;j<n;j++){
-  a[j].priority=0;a[j].slot=0;a[j].selected=0;a[j].round=1000;
+  a[j].job_rank=0;a[j].job_fit=100;a[j].priority=0;a[j].slot=0;a[j].selected=0;a[j].round=1000;
   a[j].plan_score=dri_portal_value(&a[j],&base[a[j].pos],prestige);
  }
  /* Genuine vacancy primaries and first fallbacks lead. Flex depth follows
@@ -350,9 +333,14 @@ static void dri_portal_order(PortalChoice *a,int n,int capacity,const PortalQual
  for(int phase=0;phase<10;phase++)for(int z=0;z<nn;z++) {
   PortalOpening *need=&needs[z];int primary=phase==0 || phase==3 || phase==4;
   int eligible_phase=need->flex?(phase==3 || phase==6 || phase==8):
-   need->vacancy?(phase==0 || phase==1 || phase==2 || phase==5):(phase==4 || phase==7 || phase==9);
+   (need->vacancy || (need->role==1 && need->deficit>0))?(phase==0 || phase==1 || phase==2 || phase==5):(phase==4 || phase==7 || phase==9);
   if(!eligible_phase)continue;
-  if(need->flex && primary && dri_portal_flex_budget(projected)<=0)continue;
+  if(primary && need->first>=0)continue;
+  if(primary && !need->flex){
+   DriPortalJob now;
+   if(!dri_next_job(&projected[need->pos],prestige,&now) || now.ordinal!=need->ordinal)continue;
+   need->rank=now.rank;need->role=now.role;need->min_ovr=now.minimum;need->deficit=now.deficit;
+  }
   if(!primary && (need->first<0 || a[need->first].priority>capacity))continue;
   if((phase==1 || phase==2) && fallback[z]>=0)continue;
   PortalQuality alternative;
@@ -372,13 +360,14 @@ static void dri_portal_order(PortalChoice *a,int n,int capacity,const PortalQual
     /* Frozen affordable roles survive the smaller native BOARD/FUNDING
        pools. A globally conditional backup cannot silently become a primary. */
     if(p->market_known && !p->market_protected && (!p->market_planned || (primary && !p->market_primary)))continue;
-    if(!primary && dri_portal_backup_defer(p,a,n,q,prestige,relax?0:need->min_ovr,need->flex))continue;
+    if(!primary && dri_portal_backup_defer(p,a,n,q,prestige,relax?0:need->min_ovr,0))continue;
     if(phase==1 && !dri_portal_competitive(p))continue;
     if(!relax && p->ovr<need->min_ovr)continue;
-    if(need->flex && !dri_portal_flex_candidate(q,p->ovr))continue;
-    if(primary && dri_portal_crowd_defer(p,a,n,q,prestige,relax?0:need->min_ovr,need->flex,need->ordinal))continue;
+    DriPortalJob available;
+    if(need->flex && (!p->placement || !dri_placement_for(q,prestige,p->ovr,p->raw_ovr,p->placement,&available)))continue;
+    if(primary && dri_portal_crowd_defer(p,a,n,q,prestige,relax?0:need->min_ovr,0,need->ordinal))continue;
     if(phase==4 && order<capacity && !dri_portal_preserves_plans(p,a,needs,fallback,nn,base,capacity,prestige))continue;
-    int value=primary?dri_portal_value(p,q,prestige):(int)((int64_t)dri_portal_value_unpenalized(p,q,prestige)*(100-p->backup_penalty)/100);if(value<=0)continue;
+    int value=dri_portal_job_value(p,q,prestige,need,primary);if(value<=0)continue;
     if(compare_elites && p->raw_ovr>=0 && p->raw_ovr<=99 && DRI_RC4_ELITE(p->rec)){
      int rating=p->raw_ovr;
      if(value>elite_merit[rating] || (value==elite_merit[rating] && p->rid<a[elite_index[rating]].rid)){
@@ -417,7 +406,9 @@ static void dri_portal_order(PortalChoice *a,int n,int capacity,const PortalQual
   }
   PortalChoice *p=&a[best];p->priority=++order;p->slot=need->ordinal;
   p->round=primary?1:(phase==5 || phase==8 || phase==9)?3:2;
-  p->role=dri_portal_plan_role_candidate(q,prestige,p->ovr,p->raw_ovr);p->deficit=need->deficit;p->plan_score=best_value;
+  p->job_rank=need->flex && !need->vacancy?dri_job_role_rank(q,p->ovr):need->rank;
+  p->job_fit=dri_job_fit(q,prestige,p->job_rank,p->ovr);
+  p->role=dri_job_role(q,p->job_rank);p->deficit=need->deficit;p->plan_score=best_value;
   if(primary){need->first=best;if(order<=capacity){dri_portal_project_add_candidate(&projected[p->pos],p->ovr,p->raw_ovr);dri_portal_refresh_budget(projected,prestige);}}
   else if(p->round==2)fallback[z]=best;
  }
@@ -426,10 +417,11 @@ static void dri_portal_order(PortalChoice *a,int n,int capacity,const PortalQual
  for(int j=0;j<n;j++)if(a[j].priority && a[j].priority<=capacity) {
   for(int z=0;z<nn;z++)if(needs[z].pos==a[j].pos && needs[z].ordinal==a[j].slot) {
    PortalQuality q;dri_portal_alternative_room(&q,base,a[j].pos,needs,nn,z,a,capacity,prestige,0);
-   a[j].plan_score=a[j].round==1?dri_portal_value(&a[j],&q,prestige):(int)((int64_t)dri_portal_value_unpenalized(&a[j],&q,prestige)*(100-a[j].backup_penalty)/100);
-   a[j].role=dri_portal_plan_role_candidate(&q,prestige,a[j].ovr,a[j].raw_ovr);break;
+   a[j].plan_score=dri_portal_job_value(&a[j],&q,prestige,&needs[z],a[j].round==1);
+   a[j].job_fit=dri_job_fit(&q,prestige,a[j].job_rank,a[j].ovr);break;
   }
  }
+ dri_portal_fund_nominee(a,n,capacity);
  /* Optional candidates follow covered needs. No score or interest is inflated. */
  for(int j=1;j<n;j++) {
   PortalChoice v=a[j];int k=j;

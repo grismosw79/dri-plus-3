@@ -20,6 +20,7 @@ typedef struct {
  /* Current HS/JUCO acquisitions in base_count. They retain role protection,
     but newly created overages must share the two general exception places. */
  int hs_count;
+ uint32_t signed_hs_ratings[4];
  /* Offered, native-funded HS primary vacancies reserved by the shared class
     plan. They are not players and never alter actual roster accounting. */
  int hs_reserved;
@@ -32,7 +33,14 @@ typedef struct {
  /* R3: current quality is separate from projected role. Collector metadata
     follows the full returning/secured room, not a cached preferred school. */
  int qb_best_current,qb_leader_rating,qb_leader_priority,qb_young_leader;
+ int job_team_count,job_team_base;
 } PortalQuality;
+static inline void dri_portal_note_hs(PortalQuality *q,int ovr) {
+ if((unsigned)ovr<=99)q->signed_hs_ratings[(unsigned)ovr>>5]|=UINT32_C(1)<<(ovr&31);
+}
+static inline int dri_portal_hs_at_rating(const PortalQuality *q,int ovr) {
+ return (unsigned)ovr<=99 && (q->signed_hs_ratings[(unsigned)ovr>>5]&(UINT32_C(1)<<(ovr&31)))!=0;
+}
 static int dri_group(int prestige) {return prestige<2?0:prestige<4?1:prestige<6?2:prestige<8?3:4;}
 #define DRI_PORTAL_QUALITY_POINT_VALUE 15
 #define DRI_PORTAL_ELITE_QB 82
@@ -124,9 +132,10 @@ static inline int dri_portal_set_flex(PortalQuality rooms[22]) {
  int budget=dri_portal_flex_budget(rooms);
  int counts[22],ideals[22];
  for(int p=0;p<22;p++){counts[p]=rooms[p].count+rooms[p].hs_reserved;ideals[p]=rooms[p].ideal;}
- int excess=dri_team_excess(counts,ideals);
+ int excess=dri_team_excess(counts,ideals),total=0,base=0;
+ for(int p=0;p<22;p++){total+=counts[p];base+=rooms[p].base_count+rooms[p].hs_reserved;}
  for(int p=0;p<22;p++) {
-  rooms[p].team_excess=excess;
+  rooms[p].team_excess=excess;rooms[p].job_team_count=total;rooms[p].job_team_base=base;
   rooms[p].flex_allowed=budget>0 && excess<DRI_TEAM_OPTIONAL_LIMIT &&
    dri_portal_extra_position(&rooms[p]) && !rooms[p].hs_reserved && rooms[p].count==rooms[p].ideal;
  }

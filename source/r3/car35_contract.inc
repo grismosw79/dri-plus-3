@@ -40,7 +40,7 @@ static void *car35_contract_array(void *record,unsigned field) {
 }
 static int car35_contract_count(void *array,size_t *count) {
     if(!array)return 0;
-    uint64_t n=((uint64_t(*)(void*))(game_base+0x037f4130u))(array);
+    uint64_t n=((uint64_t(*)(void*))(game_base+0x037f7700u))(array);
     if(n>4096)return 0;*count=(size_t)n;return 1;
 }
 static void *car35_contract_at(void *array,size_t index) {
@@ -66,12 +66,12 @@ static int car35_contract_accept(void *offer) {
     if(!offer || !car35_local_read((uintptr_t)offer,&vt,8) || !car35_local_read(vt+0x38,&getter,8) || !car35_code_pointer(getter))return 0;
     type=((uintptr_t(*)(void*))getter)(offer);
     if(!type || !car35_local_read(type+0xd8,&count,2) || count<=11)return 0;
-    field=((uintptr_t(*)(void*,unsigned))(game_base+0x08055d60u))((void*)type,11);
+    field=((uintptr_t(*)(void*,unsigned))(game_base+0x0805b5c0u))((void*)type,11);
     if(field==0xffffffffu || !car35_local_read((uintptr_t)offer+0x10,&data,8) || !data ||
        !car35_local_read((uintptr_t)offer+0x18,&row,4) || !car35_local_read(data,&dv,8) ||
        !car35_local_read(dv+0x148,&writer,8) || !car35_code_pointer(writer))return 0;
     ((void(*)(void*,uint32_t,void*,int))writer)((void*)data,row,(void*)field,0);
-    ((void(*)(void*))(game_base+0x080595e0u))((void*)data);
+    ((void(*)(void*))(game_base+0x0805ee40u))((void*)data);
     int status=-1;return car35_record_field(offer,11,0,&status) && status==0;
 }
 /* Return exactly one matching selected offer, owning its normal native ref. */
@@ -95,8 +95,12 @@ static void *car35_contract_selected(void *array,const car35_ContractJob *j,int 
 __attribute__((naked,used)) static void car35_contract_remove_adapter(void) {
     __asm__ volatile("mov %rbp, %r8\n\tmov %r14, %r9\n\tjmp car35_contract_remove_hook\n\t");
 }
+static size_t car35_remove_array_entry(void *array,size_t index) {
+    typedef size_t(*Remove)(void*,size_t);
+    return ((Remove)(game_base+0x08057fe0u))(array,index);
+}
 __declspec(dllexport) size_t car35_contract_remove_hook(void *array,size_t index,void **job_ref,void *module) {
-    typedef size_t(*Remove)(void*,size_t);(void)module;
+    (void)module;
     void *job=NULL,*offer=NULL;car35_ContractJob j;size_t selected=0;
     car35_local_read((U)job_ref,&job,8);
     size_t trace_count=0;
@@ -115,7 +119,7 @@ __declspec(dllexport) size_t car35_contract_remove_hook(void *array,size_t index
         if(!offer)log_line("CONTRACT_HOLD_MISS source=remove job_row=%lu reason=missing_ambiguous_or_unreadable_selected_offer",(unsigned long)car35_row_of(job));
         car35_release_reference(offer);car35_contract_job_release(&j);
     }
-    return ((Remove)(game_base+0x08052780u))(array,index);
+    return car35_remove_array_entry(array,index);
 }
 
 /* At 0832A3C8, native R14 is job, RSI is StaffHiringEval. Global clear
@@ -133,7 +137,7 @@ __declspec(dllexport) void car35_contract_clear_hook(void *array,void *job,void 
         offer=car35_contract_selected(array,&j,-1,&selected);
         if(offer && car35_contract_count(array,&n) && car35_contract_accept(offer)) {
             for(size_t i=n;i>0;i--)if(i-1!=selected)
-                ((size_t(*)(void*,size_t))(game_base+0x08052780u))(array,i-1);
+                ((size_t(*)(void*,size_t))(game_base+0x08057fe0u))(array,i-1);
             int length=-1;car35_record_field(offer,6,2,&length);
             if(!faulted && j.role==0)r2_hc_hire(module,j.coach,j.team,j.role,length);
             log_line("CAR35_ACCEPTED source=round_clear offer_row=%lu points=%d job_row=%lu coach_row=%lu team_row=%lu role=%d length=%d removed=%llu user=%d team_user=%d",
@@ -144,7 +148,7 @@ __declspec(dllexport) void car35_contract_clear_hook(void *array,void *job,void 
         log_line("CONTRACT_HOLD_MISS source=round_clear job_row=%lu reason=missing_ambiguous_or_unreadable_selected_offer",(unsigned long)car35_row_of(job));
         car35_release_reference(offer);car35_contract_job_release(&j);
     }
-    ((Clear)(game_base+0x08047250u))(array);
+    ((Clear)(game_base+0x0804cab0u))(array);
 }
 
 /* Only native budget recomputation 08324177 is redirected. Held Accepted
@@ -152,7 +156,7 @@ __declspec(dllexport) void car35_contract_clear_hook(void *array,void *job,void 
 __declspec(dllexport) int car35_contract_max_hook(void *job_wrapper) {
     typedef int(*Max)(void*);void *job=NULL,*array=NULL;car35_ContractJob j;int result=0,ignored=0,valid=1;size_t n=0;
     if(mode!=1 || !car35_local_read((uintptr_t)job_wrapper+8,&job,8) || !car35_contract_job(job,&j))
-        return ((Max)(game_base+0x0843e7b0u))(job_wrapper);
+        return ((Max)(game_base+0x08444050u))(job_wrapper);
     array=car35_contract_array(job,0);
     if(!car35_contract_count(array,&n))valid=0;
     for(size_t i=0;valid && i<n;i++) {
@@ -163,7 +167,7 @@ __declspec(dllexport) int car35_contract_max_hook(void *job_wrapper) {
         car35_release_reference(offer);
     }
     car35_release_reference(array);car35_contract_job_release(&j);
-    if(!valid || ignored!=1)return ((Max)(game_base+0x0843e7b0u))(job_wrapper);
+    if(!valid || ignored!=1)return ((Max)(game_base+0x08444050u))(job_wrapper);
     return result;
 }
 
@@ -184,15 +188,19 @@ __declspec(dllexport) unsigned char car35_contract_withdraw_hook(void *module,vo
         car35_release_reference(selected);car35_release_reference(local);car35_contract_job_release(&j);
         if(held) { car35_release_reference(array);log_line("CONTRACT_HOLD source=repeat_withdraw job_row=%lu reason=unique_selected_accepted_not_pending",(unsigned long)car35_row_of(job));return 1; }
     }
-    return ((RemoveOffer)(game_base+0x08356c00u))(module,job_ref,offer_ref,array_ref,coach_ref,flag);
+    return ((RemoveOffer)(game_base+0x0835c4c0u))(module,job_ref,offer_ref,array_ref,coach_ref,flag);
 }
 
 /* Redirect only finalizer call 08346CE4. Global native Pending lookup first;
    if absent, reuse the selected Accepted record from the serialized job. */
 __declspec(dllexport) void *car35_contract_lookup_hook(void *module,void **out,void **team_ref,int role,void **coach_ref,int status,unsigned char flag) {
     typedef void*(*Lookup)(void*,void**,void**,int,void**,int,unsigned char);
+    if(mode==1 && role==0 && team_ref && *team_ref && coach_ref && *coach_ref &&
+       car35_get(*coach_ref,0,1)==1 &&
+       !car35_promotion_grade_allowed(0,car35_get(*coach_ref,16,0),car35_get(*coach_ref,17,0),car35_get(*coach_ref,112,0)))
+        car35_check_selected_user_hire(module,*team_ref,*coach_ref);
     if(mode==1 && !faulted)t36_pre_contract(module,0);
-    void *ret=((Lookup)(game_base+0x0833f0a0u))(module,out,team_ref,role,coach_ref,status,flag);
+    void *ret=((Lookup)(game_base+0x08344960u))(module,out,team_ref,role,coach_ref,status,flag);
     void *existing=NULL,*team=NULL,*coach=NULL,*jobs=NULL,*found=NULL;size_t n=0;int matches=0,valid=1;
     if(mode!=1 || status!=2 || !car35_local_read((uintptr_t)out,&existing,8) || existing ||
        !car35_local_read((uintptr_t)team_ref,&team,8) || !team ||

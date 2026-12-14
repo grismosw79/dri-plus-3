@@ -38,6 +38,7 @@ static int class31_team_annual(Rec team,U eval,int annual[22]) {
  release(defense);release(offense);release(cfg);
  Rec f=context_ref(eval,6),season=f?reference(f,44):0;
  unsigned year=season?scalar(season,2,0x100):10001;release(season);release(f);
+ if(!ok){int starts[22];ok=portal_scheme_recover(team,eval,ideal,starts,0);}
  return ok?class31_annual(ideal,scalar(team,383,0x100),year,annual):-1;
 }
 
@@ -120,35 +121,31 @@ static int hs15_secured(Hs15Snapshot *s,Rec franchise,Rec team,U eval,int ordina
  }
  release(a);return ok;
 }
-static int hs15_collect(Hs15Snapshot *s,Rec team,U eval) {
- static const int fields[POSITIONS]={5,2,1,9,8,4,3,0,6,7,3,6,1,4,5,7,0,2,8,1,6,4};
+static int hs15_collect_checked(Hs15Snapshot *s,Rec team,U eval,PortalRoomIssue *issue) {
  memset(s,0,sizeof(*s));
  s->prestige=(int)scalar(team,384,0x100);
- if(s->prestige<0 || s->prestige>10)return 0;
- Rec cfg=reference(team,64);if(!cfg)return 0;
- Rec offense=reference(cfg,5),defense=reference(cfg,0);
- if(!offense || !defense){release(offense);release(defense);release(cfg);return 0;}
- int ok=1;
- for(int pos=0;pos<POSITIONS;pos++) {
-  Rec e=reference(pos<10?offense:pos<19?defense:cfg,fields[pos]);
-  if(!e){ok=0;break;}
-  int ideal=(int)scalar(e,2,0x100);
-  int starters=(int)scalar(e,4,0x100)+(int)scalar(e,0,0x100);release(e);
-  if(ideal<0 || ideal>30 || starters<0 || starters>11){ok=0;break;}
-  s->starters[pos]=starters?starters:1;
-  s->ideal[pos]=ideal;s->total_ideal+=ideal;
- }
- release(offense);release(defense);release(cfg);
- if(!ok || s->total_ideal<40 || s->total_ideal>110 || s->ideal[0]<1)return 0;
- Rec f=context_ref(eval,6);if(!f)return 0;
- Rec season=reference(f,44);unsigned year=season?scalar(season,2,0x100):10001;release(season);
+ if(s->prestige<0 || s->prestige>10)return portal_room_issue(issue,"PRESTIGE",s->prestige);
+ Rec f=context_ref(eval,6);
+ if(!f)return portal_room_issue(issue,"FRANCHISE",-1);
+ Rec season=reference(f,44);
+ if(!season){release(f);return portal_room_issue(issue,"SEASON",-1);}
+ unsigned year=scalar(season,2,0x100);
+ int deadline=scalar(season,5,0x108)==6 && scalar(season,4,0x100)==6;
+ release(season);
+ if(!portal_ownership_scope(f)){release(f);return portal_room_issue(issue,"OWNERSHIP_SCOPE",-1);}
+ if(!portal_scheme_read(team,eval,deadline,s->ideal,s->starters,issue)){release(f);return 0;}
+ for(int pos=0;pos<POSITIONS;pos++)s->total_ideal+=s->ideal[pos];
  s->annual_target=class31_annual(s->ideal,scalar(team,383,0x100),year,s->annual);
- if(s->annual_target<0){release(f);return 0;}s->annual_valid=1;
+ if(s->annual_target<0){release(f);return portal_room_issue(issue,"ANNUAL_CLASS_TARGET",-1);}
+ s->annual_valid=1;
  PortalDepartures d;
- ok=portal_ownership_scope(f) && portal_departures(f,&d) &&
-    hs15_team_players(s,team,239,1,&d) && hs15_team_players(s,team,33,0,&d) &&
-    hs15_secured(s,f,team,eval,39,0) && hs15_secured(s,f,team,eval,46,1);
- release(f);if(!ok)return 0;
+ const char *failed=0;
+ if(!portal_departures(f,&d))failed="DRAFT_DEPARTURES";
+ else if(!hs15_team_players(s,team,239,1,&d))failed="RETURNING_ROSTER";
+ else if(!hs15_team_players(s,team,33,0,&d))failed="INCOMING_ROSTER";
+ else if(!hs15_secured(s,f,team,eval,39,0))failed="HS_COMMITMENTS";
+ else if(!hs15_secured(s,f,team,eval,46,1))failed="PORTAL_COMMITMENTS";
+ release(f);if(failed)return portal_room_issue(issue,failed,-1);
  int step=portal_projection_step(eval);if(faulted)return 0;
  s->projection_step=step;
  for(int p=0;p<POSITIONS;p++)s->flex_floor[p]=100;
@@ -166,6 +163,9 @@ static int hs15_collect(Hs15Snapshot *s,Rec team,U eval) {
  if((s->total_ideal==83 || s->total_ideal==84) && reserved<85)
   for(int p=1;p<POSITIONS;p++)if(p!=19 && p!=20 && s->ideal[p]>0 && s->count[p]==s->ideal[p])s->flex[p]=1;
  return 1;
+}
+static int hs15_collect(Hs15Snapshot *s,Rec team,U eval) {
+ return hs15_collect_checked(s,team,eval,0);
 }
 /* Same projected players as portal_roster, collected once for the entire
    school. Secured HS players are already included in the portal baseline. */
@@ -187,7 +187,7 @@ static int hs15_portal_rooms(const Hs15Snapshot *s,PortalQuality rooms[22],int p
   dri_qb_observe(q,p->ovr,ovr,p->qb_young && p->returning && !p->incoming && !p->hs,p->qb_priority);
   if(!p->incoming) {
    q->base_count++;
-   if(!p->returning)q->hs_count++;
+   if(!p->returning){q->hs_count++;dri_portal_note_hs(q,ovr);}
   } else if(ovr>q->incoming_best)q->incoming_best=ovr;
  }
  dri_portal_refresh_budget(rooms,prestige);return 1;
@@ -298,7 +298,7 @@ static int hs15_snapshot_values(const Hs15Snapshot *s,int pos,int stars,int ovr)
  while(k>0 && q->rating[k-1]<ovr) {
   q->rating[k]=q->rating[k-1];q->incoming[k]=q->incoming[k-1];k--;
  }
- q->rating[k]=ovr;q->incoming[k]=0;q->base_count++;q->hs_count++;
+ q->rating[k]=ovr;q->incoming[k]=0;q->base_count++;q->hs_count++;dri_portal_note_hs(q,ovr);
  dri_portal_refresh_budget(rooms,s->prestige);
  return (rooms[0].exception_states & ~DRI_EXCEPTION_READY)?0:8;
 }

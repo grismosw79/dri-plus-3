@@ -86,19 +86,45 @@ void DriAfterPortalWeekly(Registers *r) {
 void DriAfterPortalInstant(Registers *r) {
  pt28_invalidate();
  if(mode!=1 || faulted)return;
+ Rec held_eval=0;
+ volatile int phase=20;volatile U trace_recruit=0,trace_team=0,trace_context=0,trace_frame=0;
  __try {
-  Rec recruit=(Rec)q(r->rbp-0x41);U eval=t36_active_eval && t36_designated && portal_same_record(t36_designated,recruit)?t36_active_eval:q(r->rbp+0x67);
+  __try {
+  trace_frame=r->rbp;Rec recruit=(Rec)q(r->rbp-0x41);trace_recruit=(U)recruit;
   if(!recruit || !transfer_recruit(recruit) || scalar(recruit,9,0x108)!=5)return;
+  phase=21;Rec team=(Rec)q(q(r->rbp+0x77));trace_team=(U)team;
+  phase=22;int designated=0;held_eval=portal_instant_eval(q(r->rbp+0x67),recruit,team,&designated);
+  U eval=(U)held_eval;trace_context=eval;
+  if(!eval){portal_fault("post_instant_current_evaluator");return;}
+  phase=23;
   int owner=-1,valid=portal_hard_owner(recruit,eval,&owner);
   if(valid<0){portal_fault("instant_final_owner");return;}
-  Rec team=(Rec)q(q(r->rbp+0x77));
   if(valid && (!team || scalar(team,383,0x100)!=(unsigned)owner)){portal_fault("instant_winner_mismatch");return;}
+  phase=24;
   if(valid){test29_class_invalidate(team);portal_cleanup_rivals(recruit,(unsigned)owner,eval);}
- } __except(fail_exception("post_instant_cleanup",GetExceptionCode())){}
+  } __finally {release(held_eval);}
+ } __except(portal_instant_exception("post_instant_cleanup",GetExceptionInformation(),phase,trace_recruit,trace_team,trace_context,trace_frame)){}
 }
 void DriAfterPortalNsd(Registers *r) {
  pt28_invalidate();
- if(mode!=1 || faulted){academy29_pending_clear();return;}
- __try {academy29_verify_publication(r->r13);if(!faulted)hs_finalize_published(r->r13);if(!faulted)portal_cleanup_all(r->r13);if(!faulted)hs28_cleanup_rivals(0,r->r13);if(!faulted)test30_reconcile_offer_counters(r->r13);if(!faulted)hs34r3_checkpoint(r->r13);}
+ if(mode!=1 || faulted){academy29_pending_clear();winner_nil_end();return;}
+ __try {
+  U eval=r->r13;
+  academy29_verify_publication(eval);
+  if(!faulted)hs_finalize_published(eval);
+  if(!faulted)portal_cleanup_all(eval);
+  if(!faulted)hs28_cleanup_rivals(0,eval);
+  if(!faulted)test30_reconcile_offer_counters(eval);
+  if(!faulted){
+   Rec franchise=context_ref(eval,6);
+   int applied=dri_settle_signed_offers(franchise,q(eval+0xc8),1);
+   if(applied<0)portal_fault("signed_offer_settlement");
+   if(!faulted && !winner_nil_finish(franchise,q(eval+0xc8)))portal_fault("winning_nil_settlement");
+   release(franchise);
+  }
+  if(!faulted)hs34r3_checkpoint(eval);
+  if(!faulted)log_line("PORTAL_NSD_PUBLICATION_COMPLETE,VERIFIED_SCHEME_NSD_V2");
+ }
  __except(fail_exception("post_nsd_cleanup",GetExceptionCode())){}
+ winner_nil_end();
 }

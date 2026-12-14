@@ -27,11 +27,23 @@ static int t36_nil_price(int paid, int current, int ask, int other, int trailing
         price = current + available / 5 * 5;
     return price;
 }
+static U t36_finance_for_manager(U manager) {
+    return manager ? q(manager + 0x1a0) : 0;
+}
+static int t36_recruit_reserve(U finance, Rec team) {
+    return ((int (*)(U, Rec *))(game_base + 0x082d3bb0))(finance, &team);
+}
+static int t36_take_recruit_funds(U finance, Rec team, int amount) {
+    return finance && ((unsigned char (*)(U, Rec *, int))(game_base + 0x082eb240))(finance, &team, amount);
+}
+static void t36_return_recruit_funds(U finance, Rec team, int amount) {
+    ((void (*)(U, Rec *, int))(game_base + 0x082ec040))(finance, &team, amount);
+}
 static int t36_funds(U eval, Rec team, int *reserved, int *spent, int *unassigned) {
-    U manager = eval ? q(eval + 0xc8) : 0, finance = manager ? q(manager + 0x1a0) : 0;
+    U finance = t36_finance_for_manager(eval ? q(eval + 0xc8) : 0);
     if (!finance)
         return 0;
-    *reserved = ((int (*)(U, Rec *))(game_base + 0x082ce2f0))(finance, &team);
+    *reserved = t36_recruit_reserve(finance, team);
     *spent = (int)scalar(team, 225, 0x100);
     *unassigned = (int)scalar(team, 227, 0x100);
     return *reserved >= 0 && *reserved <= 20000 && *spent >= 0 && *spent <= 20000 && *unassigned >= 0 &&
@@ -49,7 +61,7 @@ static int r2_quote(U eval,Rec team,Rec recruit,Rec target,int *ask,int *paid,in
     *wallet=r2_wallet(reserve,spent,left);
     U finance=q(q(eval+0xc8)+0x1a0);
     *ask=target?(int)scalar(target,4,0x100):
-       ((int(*)(U,Rec*,Rec*))(game_base+0x082c0c40))(finance,&recruit,&team);
+       ((int(*)(U,Rec*,Rec*))(game_base+0x082c6500))(finance,&recruit,&team);
     *paid=target?(int)scalar(target,2,0x100):0;
     return *ask>=0 && *ask<=1023 && *paid>=0 && *paid<=1023;
 }
@@ -106,13 +118,13 @@ static int t36_bid_debit(U eval, Rec team, Rec target, int new_price, int respec
     if (left < draw || spent + delta > 20000 || (respect_category && delta > t36_transfer_budget(eval, team)))
         return 0;
     U manager = q(eval + 0xc8), finance = manager ? q(manager + 0x1a0) : 0;
-    if (!finance || !((unsigned char (*)(U, Rec *, int))(game_base + 0x082e5980))(finance, &team, delta))
+    if (!t36_take_recruit_funds(finance, team, delta))
         return 0;
     portal_recovery_scalar(target, 2, (unsigned)new_price);
     if ((int)scalar(target, 2, 0x100) == new_price && (int)scalar(team, 225, 0x100) == spent + delta &&
         (int)scalar(team, 227, 0x100) == left - draw)
         return 1;
-    ((void (*)(U, Rec *, int))(game_base + 0x082e6780))(finance, &team, delta);
+    t36_return_recruit_funds(finance, team, delta);
     portal_recovery_scalar(target, 2, (unsigned)old);
     portal_fault("T36_NIL_ledger_verification");
     return 0;

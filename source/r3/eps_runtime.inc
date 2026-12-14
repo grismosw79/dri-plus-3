@@ -57,7 +57,7 @@ static void eps_drop(EpsRec r){release((Rec)r);}
 static int eps_stat_fields(EpsRec r){return *(int16_t*)(schema((Rec)r)+0xd8);}
 static const EpsAPI eps_api={eps_ref,eps_array,eps_at,eps_count,eps_value,eps_key,eps_same,eps_keep,eps_drop,eps_stat_fields};
 static int eps_path(wchar_t *path,size_t cap,unsigned league,int year,uint64_t signature,int final){
- DWORD n=GetModuleFileNameW(self_module,path,(DWORD)(cap-160));if(!n||n>=cap-160)return 0;
+ DWORD n=DriDataFile(path,(DWORD)(cap-160));if(!n||n>=cap-160)return 0;
  while(n&&path[n-1]!=L'\\')n--;
  if(swprintf(path+n,cap-n,L"EPS1-Cache")<0)return 0;
  if(!CreateDirectoryW(path,0)&&GetLastError()!=ERROR_ALREADY_EXISTS)return 0;
@@ -100,16 +100,16 @@ static uint64_t eps_cache(Rec franchise,const EpsOutput *out,int publish,EpsReco
   Rec tracking=team?reference(team,165):0;
   if(!tracking||tid<0){release(tracking);release(team);ok=0;break;}
   Rec ranks=reference(tracking,21);if(!ranks){release(tracking);release(team);ok=0;break;}
-  Wrap w={game_base+0x0bd4db18,tracking,schema(tracking),0};
-  Wrap rw={game_base+0x0bdea1d8,ranks,schema(ranks),0};
+  Wrap w={game_base+0x0bd5b8c0,tracking,schema(tracking),0};
+  Wrap rw={game_base+0x0bdf7f38,ranks,schema(ranks),0};
   for(int a=0;a<63;a++){
    if(publish){const EpsGrade *g=&out->grade[tid][eps_profile(a,19)];
-    ((void(*)(Wrap*,int,int))(game_base+0x08610de0))(&w,a,g->status?g->grade:13);
-    ((void(*)(Wrap*,int,int))(game_base+0x08610ed0))(&w,a,g->status?(int)floor(g->rank-1):0);
+    ((void(*)(Wrap*,int,int))(game_base+0x08616690))(&w,a,g->status?g->grade:13);
+    ((void(*)(Wrap*,int,int))(game_base+0x08616780))(&w,a,g->status?(int)floor(g->rank-1):0);
    }
-   int value=((int(*)(Wrap*,int))(game_base+0x0860f580))(&w,a);
+   int value=((int(*)(Wrap*,int))(game_base+0x08614e30))(&w,a);
    hash^=(uint64_t)(tid*64+a)*17+(unsigned)value;hash*=UINT64_C(1099511628211);
-   int rank=((int(*)(Wrap*,int))(game_base+0x08597d80))(&rw,a);
+   int rank=((int(*)(Wrap*,int))(game_base+0x0859d620))(&rw,a);
    hash^=(unsigned)rank;hash*=UINT64_C(1099511628211);
   }
   release(ranks);release(tracking);release(team);
@@ -301,7 +301,7 @@ int DriEpsGeneric(U context,Rec *team,int kind,int archetype){
 }
 static int eps_native_threshold(Rec info,int field_id,int value){
  Rec curve=reference(info,field_id);if(!curve){portal_fault("EPS_requirement_curve");return -1;}
- Wrap w={game_base+0x0bd2ee10,curve,schema(curve),0};int grade=((int(*)(Wrap*,int))(game_base+0x0860ddd0))(&w,value);release(curve);return grade;
+ Wrap w={game_base+0x0bd3cb80,curve,schema(curve),0};int grade=((int(*)(Wrap*,int))(game_base+0x08613680))(&w,value);release(curve);return grade;
 }
 static int t36_base_required(U eval,Rec *info,Rec *person,Rec *team){
  int native=NativeEpsRequired(eval,info,person,team),answer=native;
@@ -309,7 +309,7 @@ static int t36_base_required(U eval,Rec *info,Rec *person,Rec *team){
  __try {
   if(db28_required(eval,*info,*person,*team,native,&answer))return answer;
   if(scalar(*info,3,0x108)==8){
-   int is_player=((unsigned char(*)(U,U))(game_base+0x08059c60))(schema(*person),q(eval+0x60));
+   int is_player=((unsigned char(*)(U,U))(game_base+0x0805f4c0))(schema(*person),q(eval+0x60));
    Rec player=is_player?*person:reference(*person,5);
    if(player){
     int grade,status,pos=(int)scalar(player,3,0x108),arch=(int)scalar(player,202,0x108);

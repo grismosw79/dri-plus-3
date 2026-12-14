@@ -143,7 +143,7 @@ static int pp28_refresh_inner(U context){
         pp28_refresh_work=w;InterlockedExchange(&pp28_refresh_owner,(LONG)GetCurrentThreadId());
         log_line("PP28_REFRESH_BEGIN,%u,%u,%u,NON_AGING_FIRST_PRESEASON",league,year,w->count);
         trace.phase="native_scorer";
-        ((void(*)(U))(game_base+0x08422650))(context);
+        ((void(*)(U))(game_base+0x08427ef0))(context);
         InterlockedExchange(&pp28_refresh_owner,0);pp28_refresh_work=0;
         trace.published=w->published;trace.phase="completion_check";
         if(faulted){why="PP28_refresh_native_fault";__leave;}

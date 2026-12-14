@@ -6,6 +6,7 @@ typedef struct {
  U franchise_table,franchise_handle,team_table;uint32_t franchise_row,team_row;
  unsigned year,week,type;int valid,count;
  PortalCommitEntry entries[MAX_BOARD];
+ unsigned known_rooms;int initial_effective[22],initial_empty[22];
 } PortalCommitPlan;
 static PortalCommitPlan commitment_plans[138];
 static SRWLOCK commitment_lock=SRWLOCK_INIT;
@@ -17,11 +18,15 @@ static int portal_commit_scope(PortalCommitPlan *p,Rec team,U eval) {
  p->year=scalar(s,2,0x100);p->week=scalar(s,4,0x100);p->type=scalar(s,5,0x108);
  release(s);release(f);return 1;
 }
-static void portal_commit_plan_store(const PortalChoice *pool,int n,Rec team,U eval,const char *site) {
+static void portal_commit_plan_store(const PortalChoice *pool,int n,Rec team,U eval,const char *site,const PortalQuality *rooms) {
  if(mode!=1 || faulted)return;
  unsigned tid=scalar(team,383,0x100);if(tid>=138)return;
  PortalCommitPlan plan={0};if(!portal_commit_scope(&plan,team,eval))return;
  if(plan.type!=6 || plan.week<2 || plan.week>6)return;
+ if(rooms)for(int p=0;p<22;p++){
+  plan.known_rooms|=1u<<p;plan.initial_effective[p]=rooms[p].count+rooms[p].hs_reserved;
+  plan.initial_empty[p]=rooms[p].ideal-plan.initial_effective[p];
+ }
  for(int j=0;j<n;j++)if(pool[j].selected && pool[j].slot>0) {
   if(plan.count>=MAX_BOARD){portal_fault("commit_plan_capacity");return;}
   Rec rec=(Rec)pool[j].rec;
@@ -34,7 +39,7 @@ static void portal_commit_plan_store(const PortalChoice *pool,int n,Rec team,U e
 static int portal_commit_plan_matches(const PortalCommitPlan *p,const PortalCommitPlan *now) {
  /* The final signing reaction may advance the week after its last funding
     pass. Permit that one transition, never a different year/save/team. */
- return p->valid && p->franchise_table==now->franchise_table && p->franchise_row==now->franchise_row &&
+ return p->valid && p->franchise_table==now->franchise_table && p->franchise_row==now->franchise_row && p->franchise_handle==now->franchise_handle &&
   p->team_table==now->team_table && p->team_row==now->team_row &&
   p->year==now->year && p->type==6 && now->type==6 && now->week>=p->week && now->week<=p->week+1;
 }
@@ -45,7 +50,7 @@ static int portal_commit_index(const PortalCommitPlan *plan,Rec recruit) {
 /* Close, unlocked top-three races can reserve an opening. Final NSD uses
    its existing threshold-free eligibility: positive earned progress and
    first preference here, rather than the weekly commitment-score threshold. */
-static int portal_commit_viable(Rec recruit,Rec target,Rec team,U eval,int deadline,unsigned *rank_out,PortalRoomIssue *optional) {
+static int portal_commit_viable(Rec recruit,Rec target,Rec team,U eval,int deadline,unsigned *rank_out,PortalRoomIssue *optional,const PortalRoleProjection *projection) {
  PortalChoice p={.rec=(U)recruit,.existing=1};
  if(!portal_choice_race(&p,target,team,eval))return -1;
  if(p.stage>=5 || !p.offered || !p.race_ok || p.influence<=0 || p.leader<=0)return 0;
@@ -62,7 +67,16 @@ static int portal_commit_viable(Rec recruit,Rec target,Rec team,U eval,int deadl
  if(rank>3 || (int64_t)p.influence*4<(int64_t)p.leader*3)return 0;
  if(deadline && rank!=1)return 0;
  if(!native_recruit_eligible(eval,team,recruit))return 0;
- return !portal_decision_checked(recruit,team,eval,"PRIORITY_CHECK",optional) && !faulted;
+ return !portal_projected_job_decision(recruit,team,eval,"PRIORITY_CHECK",optional,0,projection) && !faulted;
+}
+static int portal_own_primary(Rec recruit,Rec other,Rec team,U eval) {
+ unsigned tid=scalar(team,383,0x100);PortalCommitPlan plan,now={0};
+ if(tid>=138 || !portal_commit_scope(&now,team,eval))return 0;
+ AcquireSRWLockShared(&commitment_lock);plan=commitment_plans[tid];ReleaseSRWLockShared(&commitment_lock);
+ if(!portal_commit_plan_matches(&plan,&now))return 0;
+ int a=portal_commit_index(&plan,recruit),b=portal_commit_index(&plan,other);
+ return a>=0 && b>=0 && plan.entries[a].pos==plan.entries[b].pos && plan.entries[a].slot==plan.entries[b].slot &&
+  plan.entries[a].round==1 && plan.entries[b].round>1;
 }
 static int portal_commit_room(PortalRoster *room,Rec team,Rec recruit,U eval,int pos,
                               const char *site,const char *reason,PortalRoomIssue *optional) {
@@ -84,12 +98,12 @@ static int portal_commitment_block_checked(Rec recruit,Rec team,U eval,const cha
  int own=portal_commit_index(&plan,recruit),pos=position(recruit),deadline=strncmp(site,"SIGN_",5)==0 || strncmp(site,"SELECT_",7)==0;
  if(pos<0 || pos>=POSITIONS)return 0;
  Rec own_player=reference(recruit,5);int own_ovr=own_player?(int)scalar(own_player,191,0x100):-1;release(own_player);
- int closed[129]={0},best[129],ratings[MAX_BOARD];unsigned ranks[MAX_BOARD]={0};
- for(int k=0;k<MAX_BOARD;k++)ratings[k]=-1;
+ int closed[129]={0},best[129];unsigned ranks[MAX_BOARD]={0};
  for(int k=0;k<129;k++)best[k]=-1;
  Rec targets=board_array(team);if(!targets)return 0;
  U n=array_count(targets);if(n>MAX_BOARD){release(targets);portal_fault("commit_board_bounds");return 0;}
- int error=0;
+ int error=0,cover_site=!strcmp(site,"SELECT_COVER_STARTER") || !strcmp(site,"SIGN_COVER_STARTER");
+ U acquired_table[MAX_BOARD];unsigned acquired_row[MAX_BOARD];int acquired=0,identities=1;
  for(U j=0;j<n;j++) {
   Rec target=array_at(targets,j),r=target?reference(target,10):0;
   if(!target || !r){release(r);release(target);error=1;break;}
@@ -108,16 +122,24 @@ static int portal_commitment_block_checked(Rec recruit,Rec team,U eval,const cha
      if(!secured)secured=portal_published_owner(r,eval,&owner);
     }
     if(secured<0)error=1;
-    if(secured>0 && owner==(int)tid)closed[slot]=1;
+    if(secured>0 && owner==(int)tid){
+     closed[slot]=1;
+     if(cover_site){
+      Rec person=reference(r,5);
+      if(!person || acquired>=MAX_BOARD)identities=0;
+      else{acquired_table[acquired]=q((U)person+0x10);acquired_row[acquired++]=row(person);}
+      release(person);
+     }
+    }
    } else if(!portal_same_record(r,recruit)) {
-    int viable=portal_commit_viable(r,target,team,eval,deadline,&ranks[k],optional);
+    int viable=portal_commit_viable(r,target,team,eval,deadline,&ranks[k],optional,0);
     if(faulted || (optional && optional->source)){release(r);release(target);break;}
     if(viable<0)error=1;
     /* Do not let an older preference for an inferior fallback create a cycle
        with the material-upgrade capacity guard. Both gates use the same gap. */
     Rec player=reference(r,5);int other_ovr=player?(int)scalar(player,191,0x100):-1;release(player);
-    ratings[k]=other_ovr;
-    if(own_ovr>=0 && other_ovr>=0 && own_ovr>=other_ovr+4)viable=0;
+    int same_fallback=own>=0 && plan.entries[own].slot==slot && plan.entries[own].round>e->round;
+    if(!same_fallback && own_ovr>=0 && other_ovr>=0 && own_ovr>=other_ovr+4)viable=0;
     if(viable>0 && (best[slot]<0 || e->round<plan.entries[best[slot]].round ||
        (e->round==plan.entries[best[slot]].round && e->priority<plan.entries[best[slot]].priority)))best[slot]=k;
    }
@@ -132,14 +154,30 @@ static int portal_commitment_block_checked(Rec recruit,Rec team,U eval,const cha
   if(slot<1 || slot>128){portal_fault("commit_plan_slot");return 0;}
   if(closed[slot]) {
    PortalRoster room;if(!portal_commit_room(&room,team,recruit,eval,pos,site,"commit_closed_room",optional))return 0;
-   int reserved=0;for(int k=1;k<129;k++)if(!closed[k] && best[k]>=0)reserved++;
-   /* R2: the plan describes the old opening, not a permanent veto. A filled
-      chain can use independently legal current optional capacity when no
-      other live same-position opening owns it. Re-read the complete current
-      role/shared allowance policy: an old plan never creates an exception.
-      A separate unreserved ordinary vacancy retains its existing path. */
-   if(room.ideal-room.count<=reserved &&
-      (reserved>0 || portal_decision_checked(recruit,team,eval,"CLOSED_SLOT_RECHECK",optional)))reason=10;
+   int reserved=0,claimed=0;for(int k=1;k<129;k++){claimed+=closed[k]!=0;reserved+=!closed[k] && best[k]>=0;}
+   /* An alternate may move to a genuinely separate unclaimed quantity seat.
+      The live decision already checked affordability and position quality.
+      The same job is never paid for twice. */
+   int holds[22]={0};test29_hs_reserved(team,eval,holds);
+   int effective=room.count+holds[pos],available=room.ideal-effective;
+   /* The board can publish a hard commit before the incoming count catches up.
+      Bound the live count by distinct original vacancies minus visible claims.
+      A newly vacated seat is credited only when the live count actually falls. */
+   if(plan.known_rooms&(1u<<pos)){
+    int released=plan.initial_effective[pos]-effective;
+    int independent=plan.initial_empty[pos]-claimed+(released>0?released:0);
+    if(available>independent)available=independent;
+   }else available=0;
+   int separate_starter=cover_site && !reserved && !holds[pos] && identities && acquired>0;
+   /* Each hard/signed portal player occupying a recorded job must appear in
+      the projection. A delayed publication cannot create a second purchase. */
+   for(int i=0;i<acquired && separate_starter;i++){
+    int seen=0;
+    for(int j=0;j<room.count && !seen;j++)seen=room.players[j].portal &&
+     room.players[j].table==acquired_table[i] && room.players[j].row==acquired_row[i];
+    if(!seen)separate_starter=0;
+   }
+   if(available<=reserved && !separate_starter)reason=10;
    if(faulted || (optional && optional->source))return 0;
   }
   else if(best[slot]>=0) {
@@ -150,32 +188,10 @@ static int portal_commitment_block_checked(Rec recruit,Rec team,U eval,const cha
   /* Native leftovers may use unreserved vacancies, but cannot consume the
      final place reserved for another opening's viable first choice. */
   PortalRoster room;if(!portal_commit_room(&room,team,recruit,eval,pos,site,"commit_room",optional))return 0;
-  int remaining=room.ideal-room.count,reserved=0;
+  int holds[22]={0};test29_hs_reserved(team,eval,holds);
+  int remaining=room.ideal-room.count-holds[pos],reserved=0;
   for(int s=1;s<129;s++)if(!closed[s] && best[s]>=0){reserved++;blocker=best[s];}
   if(reserved && remaining<=reserved)reason=9;
- }
- if(reason && own_ovr>=0 && pos>0 && pos<=18) {
-  /* R4: the old slot is not a veto when the candidate can coexist with all
-     viable same-position primaries as prestige-appropriate useful depth.
-     Model both sides, so the new permission cannot steal a promised role.
-     Only numeric projections change here; all native records stay read-only. */
-  PortalRoster room;
-  if(!portal_commit_room(&room,team,recruit,eval,pos,site,"commit_quality_room",optional))return 0;
-  int step=portal_projection_step(eval),value=portal_projected_ovr(own_ovr,step);
-  PortalQuality combined=room.projected;
-  for(int slot=1;slot<129 && combined.count<192;slot++)if(!closed[slot] && best[slot]>=0 && ratings[best[slot]]>=0)
-   dri_portal_project_add(&combined,portal_projected_ovr(ratings[best[slot]],step));
-  int coexists=dri_portal_quality_depth_rank(&combined,room.prestige,value)>0;
-  for(int slot=1;slot<129 && coexists;slot++)if(!closed[slot] && best[slot]>=0 && ratings[best[slot]]>=0) {
-   PortalQuality other=room.projected;
-   if(other.count>=192){coexists=0;break;}
-   dri_portal_project_add(&other,value);
-   for(int s=1;s<129 && other.count<192;s++)if(s!=slot && !closed[s] && best[s]>=0 && ratings[best[s]]>=0)
-    dri_portal_project_add(&other,portal_projected_ovr(ratings[best[s]],step));
-   int raw=ratings[best[slot]];
-   if(dri_quality_block_candidate(&other,room.prestige,portal_projected_ovr(raw,step),raw))coexists=0;
-  }
-  if(coexists)reason=0;
  }
  if(reason)log_line("PORTAL_COMMIT_DEFER,%s,%u,%u,%d,%d,%d,%u,%u",site,tid,row(recruit),pos,own>=0?plan.entries[own].slot:0,reason,blocker>=0?plan.entries[blocker].rid:0,blocker>=0?ranks[blocker]:0);
  return reason;
@@ -184,7 +200,7 @@ static int portal_commitment_block(Rec recruit,Rec team,U eval,const char *site)
  return portal_commitment_block_checked(recruit,team,eval,site,0);
 }
 #ifdef DRI_EMULATION_TEST
-__declspec(dllexport) void DriTestCommitPlan(const PortalChoice *pool,int n,Rec team,U eval){portal_commit_plan_store(pool,n,team,eval,"FIXTURE");}
+__declspec(dllexport) void DriTestCommitPlan(const PortalChoice *pool,int n,Rec team,U eval){portal_commit_plan_store(pool,n,team,eval,"FIXTURE",0);}
 __declspec(dllexport) int DriTestCommitBlock(Rec r,Rec team,U eval,int deadline){return portal_commitment_block(r,team,eval,deadline?"SIGN_FIXTURE":"WEEKLY");}
 __declspec(dllexport) void DriTestCommitReset(void){memset(commitment_plans,0,sizeof(commitment_plans));}
 #endif

@@ -76,9 +76,9 @@ static int hs29_next_allows(Rec recruit,Rec team,U eval,unsigned next){
  static const int fields[5]={0,0x3c,0x3b,0x36,0x39};
  unsigned count=scalar(tuning,fields[next],0x100);if(!count || count>64)return -1;
  Wrap w=wrap(recruit);
- int rank=((int(*)(Wrap*,Rec*,U))(game_base+0x0862cf60))(&w,&team,count);
+ int rank=((int(*)(Wrap*,Rec*,U))(game_base+0x08632810))(&w,&team,count);
  if(rank<0)return 0;
- if(next==3)return ((unsigned char(*)(Wrap*,Rec*,U))(game_base+0x0862dc10))(&w,&team,eval+0xd0)!=0;
+ if(next==3)return ((unsigned char(*)(Wrap*,Rec*,U))(game_base+0x086334c0))(&w,&team,eval+0xd0)!=0;
  return 1;
 }
 typedef struct {int firm,conditional,unavailable,surviving,leader_firm;unsigned leader_tid,firm_tid,firm_points,firm_rank,active_points;} Hs29OfferResult;
@@ -178,7 +178,7 @@ static int test30_hs_firm_choice(Rec recruit,U eval,Wrap *transition,unsigned ti
    wrote=1;
    for(int i=pick;i>0;i--){portal_recovery_scalar(entries[i],0,ids[i-1]);portal_recovery_scalar(entries[i],1,points[i-1]);}
    portal_recovery_scalar(entries[0],0,tid);portal_recovery_scalar(entries[0],1,selected);
-   allowed=((unsigned char(*)(Wrap*,Rec*,U))(game_base+0x08627970))(transition,&recruit,eval+0xd0)!=0;
+   allowed=((unsigned char(*)(Wrap*,Rec*,U))(game_base+0x0862d220))(transition,&recruit,eval+0xd0)!=0;
   } __finally {
    if(wrote)for(U i=0;i<n;i++){portal_recovery_scalar(entries[i],0,ids[i]);portal_recovery_scalar(entries[i],1,points[i]);}
   }} __except(fail_exception("HS31_native_condition",GetExceptionCode())){allowed=0;}

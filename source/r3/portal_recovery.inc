@@ -26,7 +26,7 @@ typedef struct {int valid,prestige,flex_ready,flex_allowed,team_excess,hs_reserv
 static void portal_recovery_scalar(Rec record,int ordinal,unsigned value) {
  U table=q((U)record+0x10),key=field(schema(record),ordinal);
  ((void(*)(U,uint32_t,U,unsigned))q(q(table)+0x148))(table,row(record),key,value);
- ((void(*)(U))(game_base+0x080595e0))(table);
+ ((void(*)(U))(game_base+0x0805ee40))(table);
 }
 static void portal_recovery_release(PortalRecoveryPlan *p) {
  for(unsigned i=0;i<p->count;i++)release(p->schools[i].record);
@@ -114,8 +114,17 @@ static int portal_recovery_plan(Rec recruit,U eval,int opening_grace,
   if(school->keep) {
    plan->kept++;
    if(stage<5 && !locked_out(recruit,team,eval)) {
-    int committable=test29r2_portal_committable(recruit,team,eval,"RECOVERY_CHECK");
-    if(committable && (scalar(recruit,14,0x100)!=1 || r2_portal_live(recruit,team,eval)))viable++;
+    PortalRoomIssue issue={0,-1,row(recruit)};
+    int committable=test29r2_portal_committable_checked(recruit,team,eval,"RECOVERY_CHECK",&issue);
+    if(committable && !issue.source && !faulted && scalar(recruit,14,0x100)==1)
+     committable=r2_portal_live_checked(recruit,team,eval,&issue);
+    if(issue.source || faulted){
+     if(!faulted)portal_weekly_projection_issue(&issue,recruit,team,"RECOVERY_CHECK");
+     /* The caller discards this partial plan. Its scholarships, native
+        progress and finalist order remain available for the next sweep. */
+     release(team);release(top);return faulted?-1:0;
+    }
+    if(committable)viable++;
     else log_line("PORTAL29_CONDITIONAL_PATH,%u,%u,0,CURRENT_ACCEPTANCE_UNAVAILABLE_RECONSIDER_BEFORE_FUNDING",row(recruit),school->tid);
    }
   } else if(school->influence)plan->cleared++;
@@ -161,6 +170,7 @@ static void portal_recover_market(U eval,int opening_grace) {
   if(!recruit){error="recovery_recruit";goto cleanup;}
   int result=portal_recovery_plan(recruit,eval,opening_grace,rooms,&plans[used]);
   release(recruit);
+  if(faulted || mode<0)goto cleanup;
   if(result<0){error="recovery_plan";goto cleanup;}
   if(result) {
    for(U j=0;j<used;j++)if(portal_same_record(plans[j].recruit,plans[used].recruit)) {
@@ -197,7 +207,7 @@ static void portal_recover_market(U eval,int opening_grace) {
    Rec team=portal_team_by_id(eval,p->schools[j].tid);
    if(!team){error="recovery_drop_team";goto cleanup;}
    U candidate[6]={(U)p->recruit,0,0,0,0,0};
-   int result=((int(*)(U,Rec*,void*))(game_base+0x081a7b10))(manager,&team,candidate);
+   int result=((int(*)(U,Rec*,void*))(game_base+0x081ad3a0))(manager,&team,candidate);
    int offered=portal_active_offer(p->recruit,team);
    if(!result && offered==0)test29_class_invalidate(team);
    release(team);
@@ -464,7 +474,7 @@ static void portal_deadline_recover(Rec recruit,U eval) {
  for(unsigned tid=0;tid<138;tid++)if(drop[tid]) {
   Rec team=portal_team_by_id(eval,tid);if(!team){error="deadline_drop_team";goto cleanup;}
   U candidate[6]={(U)recruit,0,0,0,0,0};
-  int result=((int(*)(U,Rec*,void*))(game_base+0x081a7b10))(manager,&team,candidate);
+  int result=((int(*)(U,Rec*,void*))(game_base+0x081ad3a0))(manager,&team,candidate);
   int offered=portal_active_offer(recruit,team);release(team);
   if(result || offered){error="deadline_drop";goto cleanup;}
  }
