@@ -19,6 +19,7 @@ static LONG64 sequence;
 static DWORD tls_index=TLS_OUT_OF_INDEXES;
 static HANDLE log_file=INVALID_HANDLE_VALUE;
 static SRWLOCK log_lock=SRWLOCK_INIT;
+extern void HookMatch85(void);
 #include "native_profile.h"
 #include "../log_io.h"
 extern void HookEpsGrade(void);
@@ -33,7 +34,7 @@ static int guard_failure(unsigned kind,unsigned rva,unsigned index,unsigned memb
 static int local_read(U address,void *out,size_t n) {
     SIZE_T got=0;return address && ReadProcessMemory(GetCurrentProcess(),(void*)address,out,n,&got) && got==n;
 }
-static int code_pointer(U p) { return p>=game_base+0x1000 && p<game_base+0xa3b5000; }
+static int code_pointer(U p) { return p>=game_base+0x1000 && p<game_base+0xa3c2000; }
 static uint64_t hash_bytes(const void *p,size_t n) {
     const unsigned char *b=p;uint64_t h=UINT64_C(14695981039346656037);
     for(size_t i=0;i<n;i++)h=(h^b[i])*UINT64_C(1099511628211);return h;
@@ -115,7 +116,7 @@ static int field_context(Rec r,unsigned index,U *data,uint32_t *row,U *field) {
     if(!r || !local_read((U)r,&vt,8) || !local_read(vt+0x38,&getter,8) || !code_pointer(getter))return 0;
     type=((U(*)(Rec))getter)(r);
     if(!type || !local_read(type+0xd0,&cache,8) || !cache || !local_read(type+0xd8,&count,2) || count<=0 || index>=(unsigned)count)return 0;
-    *field=((U(*)(U,unsigned))(game_base+0x8055d60))(type,index);
+    *field=((U(*)(U,unsigned))(game_base+0x805b5c0))(type,index);
     return *field!=0xffffffffu && local_read((U)r+0x10,data,8) && *data && local_read((U)r+0x18,row,4);
 }
 static __declspec(noinline) int scalar(Rec r,unsigned index,unsigned kind,int *value) {
@@ -143,7 +144,7 @@ static __declspec(noinline) Rec array_field(Rec r,unsigned index,int *ok) {
     if(result){out=*result;*result=0;}else *ok=0;
     release(temp);release(raw);return out;
 }
-static __declspec(noinline) U array_count(Rec a) { return a?((U(*)(Rec))(game_base+0x37f4130))(a):0; }
+static __declspec(noinline) U array_count(Rec a) { return a?((U(*)(Rec))(game_base+0x37f7700))(a):0; }
 static __declspec(noinline) Rec array_at(Rec a,U index,int *ok) {
     U data,vt,fn;uint32_t row;Rec out=0;*ok=0;
     if(!a || !local_read((U)a+0x10,&data,8) || !local_read((U)a+0x18,&row,4) ||

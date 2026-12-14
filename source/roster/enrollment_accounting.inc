@@ -7,7 +7,7 @@ static int rm_enrollment_reserve(int t,int *value){
  U finance=0;
  if(!local_read(rm_manager+0x1a0,&finance,8)||!finance)return 0;
  Rec team=rm_teams[t];
- *value=((int(*)(U,Rec*))(game_base+0x82ce2f0))(finance,&team);
+ *value=((int(*)(U,Rec*))(game_base+0x82d3bb0))(finance,&team);
  return *value>=0&&*value<=20000&&!capture_fault;
 }
 static int rm_enrollment_board(int t,int contracts,int hold_pool){

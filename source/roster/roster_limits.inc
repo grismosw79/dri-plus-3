@@ -82,8 +82,8 @@ static int rm_enrollment_layout_matches(void){
  static const unsigned char init[]={0x48,0x89,0x8e,0x98,0x0b,0x00,0x00};
  static const unsigned char space[]={0x48,0x8b,0x85,0x98,0x0b,0x00,0x00,0x48,0x2b,0xc2,0x48,0x3b,0xf0,0x76,0x18};
  unsigned char readback[sizeof(space)];
- return local_read(game_base+0x8194118,readback,sizeof(init))&&!memcmp(readback,init,sizeof(init))&&
-        local_read(game_base+0x8167777,readback,sizeof(space))&&!memcmp(readback,space,sizeof(space));
+ return local_read(game_base+0x81999a8,readback,sizeof(init))&&!memcmp(readback,init,sizeof(init))&&
+        local_read(game_base+0x816cfb7,readback,sizeof(space))&&!memcmp(readback,space,sizeof(space));
 }
 static int rm_read_enrollment_limit(int *value){
  LONG64 current=0;

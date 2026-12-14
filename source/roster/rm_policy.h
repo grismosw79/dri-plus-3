@@ -4,6 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+/* The portable planner has no dependency on the Windows progress recorder. */
+#ifndef RM_WORK
+#define RM_WORK(stage,phase,pid,dst,step,limit) ((void)0)
+#define RM_AUGMENT(value) ((void)0)
+#define RM_FLOW_CYCLE() ((void)0)
+#endif
 #define RM_TEAMS 138
 #define RM_PLAYERS 18000
 #define RM_ROOM 200
@@ -20,7 +26,7 @@ typedef struct {int id,original,team,pos,ovr,dev,year,injured,arrival,user,pool,
 typedef struct {int user,academy,prestige,count,initial,head,budget,reserved;RMConfig config[RM_POS];} RMTeam;
 typedef struct {int player,src,dst,phase,role,quote;} RMAction;
 typedef int (*RMGate)(void*,int,int,int*);
-typedef struct {RMPlayer p[RM_PLAYERS];RMTeam t[RM_TEAMS];RMAction a[RM_ACTIONS];int n,na,fault;RMGate gate;void *ctx;int *quotes;int queue[RM_PLAYERS],nq;unsigned char attempted[RM_PLAYERS];int source_rank[RM_PLAYERS],source_young_rank[RM_PLAYERS];int kicking[RM_PLAYERS][3];int user_fallback[RM_TEAMS];int committed;unsigned char *stale_edges;} RMState;
+typedef struct {RMPlayer p[RM_PLAYERS];RMTeam t[RM_TEAMS];RMAction a[RM_ACTIONS];int n,na,fault;RMGate gate;void *ctx;int *quotes;int queue[RM_PLAYERS],nq;unsigned char attempted[RM_PLAYERS],starter_shape_ok[RM_TEAMS];int source_rank[RM_PLAYERS],source_young_rank[RM_PLAYERS];int kicking[RM_PLAYERS][3];int user_fallback[RM_TEAMS];int committed;unsigned char *stale_edges;} RMState;
 static int rm_min(int a,int b){return a<b?a:b;}
 static int rm_max(int a,int b){return a>b?a:b;}
 static int rm_unit(int p){static const int u[22]={0,1,2,3,4,5,6,7,6,5,10,10,12,13,14,13,16,17,17,19,20,21};return u[p];}
@@ -168,7 +174,18 @@ static int rm_source_rank(RMState*s,int p,int returning){
  for(int i=0;i<s->n;i++)if(i!=p&&s->p[i].original==q->original&&rm_job_unit(s->p[i].pos)==rm_job_unit(q->pos)&&(!returning||s->p[i].year<3)&&rm_better(s,i,p))rank++;
  return rank;
 }
-static int rm_worst_rank(RMState*s,int p,int t,int returning){int rank=1;for(int i=s->t[t].head;i>=0;i=s->p[i].next)if(i!=p&&!s->p[i].injured&&rm_job_unit(s->p[i].pos)==rm_job_unit(s->p[p].pos)&&(!returning||s->p[i].year<3)&&s->p[i].ovr>=s->p[p].ovr)rank++;return rank;}
+static int rm_worst_rank(RMState *s,int p,int t,int returning,int *present){
+ int rank=1;
+ if(present)*present=0;
+ const RMPlayer *candidate=&s->p[p];
+ for(int i=s->t[t].head;i>=0;i=s->p[i].next){
+  const RMPlayer *other=&s->p[i];
+  if(i==p){if(present)*present=1;continue;}
+  if(!other->injured && rm_job_unit(other->pos)==rm_job_unit(candidate->pos) &&
+     (!returning || other->year<3) && other->ovr>=candidate->ovr)rank++;
+ }
+ return rank;
+}
 /* Specialist starter moves must show a clear football advantage, not just a
    differently boosted/rounded OVR: power, accuracy and awareness may not regress.
    Succession compares only with players still eligible after the senior leaves. */
@@ -178,14 +195,31 @@ static int rm_kicking_advantage(RMState*s,int p,int dst,int returning){
   for(int k=0;k<3;k++)if(s->kicking[p][k]<s->kicking[i][k])return 0;
  return 1;
 }
-static int rm_role(RMState*s,int p,int dst){RMPlayer*q=&s->p[p];int pos=q->pos,slots=rm_job_cfg(s,dst,pos,0),rank=rm_worst_rank(s,p,dst,0),src=q->original,srank=src<0?INT_MAX:rm_source_rank(s,p,0),jobs[RM_ROOM];int nj=rm_starters(s,dst,jobs);for(int i=0;i<nj;i++)if(jobs[i]==p){int ties=0;for(int k=s->t[dst].head;k>=0;k=s->p[k].next)if(k!=p&&rm_job_unit(s->p[k].pos)==rm_job_unit(pos)&&!s->p[k].injured&&s->p[k].ovr>=q->ovr)ties++;if(ties<slots&&rm_kicking_advantage(s,p,dst,0))return RM_STARTER;}
+static int rm_role(RMState*s,int p,int dst){
+ RMPlayer *q=&s->p[p];
+ int present=0,pos=q->pos,slots=rm_job_cfg(s,dst,pos,0);
+ int rank=rm_worst_rank(s,p,dst,0,&present);
+ int src=q->original,srank=src<0?INT_MAX:rm_source_rank(s,p,0);
+ if(!s->starter_shape_ok[dst] || s->t[dst].count>RM_ROOM){
+  int jobs[RM_ROOM],n=rm_starters(s,dst,jobs);
+  if(rank<=slots && rm_kicking_advantage(s,p,dst,0))
+   for(int i=0;i<n;i++)if(jobs[i]==p)return RM_STARTER;
+ }else if(present && !q->injured && rank<=slots && rm_kicking_advantage(s,p,dst,0)){
+  /* rank includes every healthy equal-OVR member of this exact job unit.
+     When they all fit, the full assignment must select this player: exchanging
+     a lower-OVR or incompatible occupant improves its cost. One OVR point
+     outweighs all dev, class, native-position and roster-order tie breaks.
+     At the cutoff conservative ties still fail. rm_protect still assigns the
+     complete chart for source protection, where individual tie order matters. */
+  return RM_STARTER;
+ }
  if(rm_job_count(s,dst,pos)>rm_job_cfg(s,dst,pos,2))return RM_NO_ROLE;
  int overtakes=0,next=-1;for(int i=s->t[dst].head;i>=0;i=s->p[i].next)if(i!=p&&rm_job_unit(s->p[i].pos)==rm_job_unit(pos)&&!rm_better(s,i,p)&&(next<0||rm_better(s,i,next)))next=i;if(next>=0)overtakes=q->ovr>s->p[next].ovr;
  int width=rm_unit_positions(pos),source_depth=1+(srank-1)/width;
  if(q->chart_depth&&q->chart_depth<source_depth)source_depth=q->chart_depth;
  int destination_depth=1+(rank-1)/width;
  if(pos!=0&&pos!=19&&pos!=20&&rank<=rm_min(rm_job_cfg(s,dst,pos,1),slots+width)&&overtakes&&destination_depth<source_depth)return RM_ROTATION;
- if(q->year<3&&slots){int yrank=rm_worst_rank(s,p,dst,1),sy=src<0?INT_MAX:rm_source_rank(s,p,1),senior=0,young=0,improves=0,ynext=-1;
+ if(q->year<3&&slots){int yrank=rm_worst_rank(s,p,dst,1,NULL),sy=src<0?INT_MAX:rm_source_rank(s,p,1),senior=0,young=0,improves=0,ynext=-1;
   for(int i=s->t[dst].head;i>=0;i=s->p[i].next)if(i!=p&&rm_job_unit(s->p[i].pos)==rm_job_unit(pos)){if(s->p[i].year==3&&rm_rank(s,i,dst,0,0)<=slots)senior=1;if(s->p[i].year<3){young++;if(!rm_better(s,i,p)&&(ynext<0||rm_better(s,i,ynext)))ynext=i;}}
   if(ynext>=0)improves=q->ovr>s->p[ynext].ovr;
   if(senior&&yrank<=slots&&yrank<sy&&(improves||yrank>young)&&rm_kicking_advantage(s,p,dst,1))return RM_SUCCESSION;
@@ -194,12 +228,24 @@ static int rm_role(RMState*s,int p,int dst){RMPlayer*q=&s->p[p];int pos=q->pos,s
     roster slot alone is not a qualifying transfer opportunity. */
  return RM_NO_ROLE;
 }
-static int rm_promises(RMState*s,int dst){for(int a=0;a<s->na;a++)if(s->a[a].dst==dst&&s->a[a].role!=RM_HS_DEPTH&&rm_role(s,s->a[a].player,dst)>s->a[a].role)return 0;return 1;}
+static int rm_failed_promise(RMState *s,int dst,int *actual_role) {
+ for(int i=0;i<s->na;i++){
+  RMAction *a=&s->a[i];
+  if(a->dst!=dst || a->role==RM_HS_DEPTH)continue;
+  int role=rm_role(s,a->player,dst);
+  if(role>a->role){
+   if(actual_role)*actual_role=role;
+   return i;
+  }
+ }
+ return -1;
+}
+static int rm_promises(RMState *s,int dst){return rm_failed_promise(s,dst,NULL)<0;}
 static void rm_protect(RMState*s){
  for(int t=0;t<RM_TEAMS;t++)for(int i=s->t[t].head;i>=0;i=s->p[i].next){
   s->source_rank[i]=rm_rank(s,i,t,0,1);s->source_young_rank[i]=rm_rank(s,i,t,1,1);
  }
- for(int t=0;t<RM_TEAMS;t++){int jobs[RM_ROOM],n=rm_starters(s,t,jobs);for(int j=0;j<n;j++)s->p[jobs[j]].held=1;
+ for(int t=0;t<RM_TEAMS;t++){int jobs[RM_ROOM],n=rm_starters(s,t,jobs);s->starter_shape_ok[t]=!s->fault;for(int j=0;j<n;j++)s->p[jobs[j]].held=1;
   for(int i=s->t[t].head;i>=0;i=s->p[i].next){RMPlayer*p=&s->p[i];if(p->chart||p->arrival||p->injured||p->user||!rm_open(s,t)||(p->year<3&&rm_rank(s,i,t,1,1)<=rm_job_cfg(s,t,p->pos,0)))p->held=1;}}
  s->nq=0;for(int i=0;i<s->n;i++)if(s->p[i].original>=0&&!s->p[i].held)s->queue[s->nq++]=i;
  /* Source-only sort; no destination, prestige, NIL quote or role is consulted. */
@@ -266,24 +312,59 @@ static int rm_edge(RMState*s,int p,int dst,int phase,int*role,int*quote){RMPlaye
 typedef struct {int to,next,cap;int64_t cost;} RMFlowEdge;
 typedef struct {int n,ne,maxe,*head;RMFlowEdge*e;} RMFlow;
 static int rm_flow_add(RMFlow*f,int a,int b,int cap,int64_t cost){if(f->ne+2>f->maxe)return -1;int at=f->ne;f->e[f->ne]=(RMFlowEdge){b,f->head[a],cap,cost};f->head[a]=f->ne++;f->e[f->ne]=(RMFlowEdge){a,f->head[b],0,-cost};f->head[b]=f->ne++;return at;}
-static int rm_flow_solve(RMFlow*f,int start,int end){int n=f->n,total=0;int64_t*d=malloc(n*sizeof(*d));int*pre=malloc(n*sizeof(*pre)),*queue=malloc((n+1)*sizeof(*queue));unsigned char*inq=malloc(n);if(!d||!pre||!queue||!inq){free(d);free(pre);free(queue);free(inq);return -1;}
- for(;;){for(int i=0;i<n;i++){d[i]=INT64_MAX/4;pre[i]=-1;inq[i]=0;}int h=0,t=0;queue[t++]=start;d[start]=0;inq[start]=1;
-  while(h!=t){int u=queue[h++];if(h==n+1)h=0;inq[u]=0;for(int e=f->head[u];e>=0;e=f->e[e].next){RMFlowEdge*x=&f->e[e];if(x->cap&&d[x->to]>d[u]+x->cost){d[x->to]=d[u]+x->cost;pre[x->to]=e;if(!inq[x->to]){queue[t++]=x->to;if(t==n+1)t=0;inq[x->to]=1;}}}}
-  if(pre[end]<0)break;int at=end,walk=0;while(at!=start){int e=pre[at];if(e<0||++walk>n){total=-1;goto done;}f->e[e].cap--;f->e[e^1].cap++;at=f->e[e^1].to;}total++;
+/* Keep FIFO traversal and strict-improvement tie ordering. On each augmentation
+   only reached vertices need resetting. A strictly improving walk of n edges
+   repeats a vertex and implies a reachable negative residual cycle. */
+static int rm_flow_solve(RMFlow *f,int start,int end){
+ const int n=f->n;
+ int total=0;
+ int64_t *dist=malloc((size_t)n*sizeof(*dist));
+ int *pre=malloc((size_t)n*sizeof(*pre)),*length=malloc((size_t)n*sizeof(*length));
+ int *queue=malloc((size_t)(n+1)*sizeof(*queue)),*touched=malloc((size_t)n*sizeof(*touched));
+ unsigned char *queued=calloc((size_t)n,1);
+ if(!dist || !pre || !length || !queue || !touched || !queued){total=-1;goto done;}
+ for(int i=0;i<n;i++)dist[i]=INT64_MAX;
+ for(;;){
+  RM_AUGMENT(total);
+  int head=0,tail=1,used=1;
+  queue[0]=start;touched[0]=start;dist[start]=0;pre[start]=-1;length[start]=0;queued[start]=1;
+  while(head!=tail){
+   int u=queue[head++];if(head==n+1)head=0;queued[u]=0;
+   for(int e=f->head[u];e>=0;e=f->e[e].next){
+    const RMFlowEdge *edge=&f->e[e];int v=edge->to;
+    if(!edge->cap || dist[v]<=dist[u]+edge->cost)continue;
+    if(length[u]+1>=n){RM_FLOW_CYCLE();total=-1;goto done;}
+    if(dist[v]==INT64_MAX)touched[used++]=v;
+    dist[v]=dist[u]+edge->cost;pre[v]=e;length[v]=length[u]+1;
+    if(!queued[v]){queue[tail++]=v;if(tail==n+1)tail=0;queued[v]=1;}
+   }
+  }
+  if(dist[end]==INT64_MAX)break;
+  for(int at=end,walk=0;at!=start;){
+   int e=pre[at];if(e<0 || ++walk>n){total=-1;goto done;}
+   f->e[e].cap--;f->e[e^1].cap++;at=f->e[e^1].to;
+  }
+  total++;
+  for(int i=0;i<used;i++)dist[touched[i]]=INT64_MAX;
  }
- done:free(d);free(pre);free(queue);free(inq);return total;
+done:
+ free(dist);free(pre);free(length);free(queue);free(touched);free(queued);return total;
 }
 typedef struct {int p,d,role,quote,edge,blocked;int64_t cost;} RMLink;
 static int rm_match(RMState*s,int*candidates,int nc,int phase){
  if(nc<0||nc>RM_ACTIONS){s->fault=1;return 0;}if(!nc)return 0;int max=nc*RM_TEAMS,nl=0;RMLink*links=malloc((size_t)max*sizeof(*links));if(!links){s->fault=1;return 0;}
- for(int i=0;i<nc;i++)for(int t=0;t<RM_TEAMS;t++){int role,q;if(rm_edge(s,candidates[i],t,phase,&role,&q)){RMPlayer*p=&s->p[candidates[i]];int64_t cost;
+ for(int i=0;i<nc;i++){
+  RM_WORK("QUALIFY_DESTINATIONS",phase,s->p[candidates[i]].id,-1,i+1,nc);
+  for(int t=0;t<RM_TEAMS;t++){int role,q;if(rm_edge(s,candidates[i],t,phase,&role,&q)){RMPlayer*p=&s->p[candidates[i]];int64_t cost;
   /* Fill affordable depth first; OVR/dev break ties at the same native NIL
      cost. Never invent NIL or spend above the destination's actual budget. */
   if(p->pool&&p->hs)cost=(rm_count(s,t,p->pos,1)<rm_cfg(s,t,p->pos,3)?0:INT64_C(1000000000000))+(int64_t)q*100000+(100-p->ovr)*1000+(3-p->dev)*10+t;
   else cost=role*1000000+(10-s->t[t].prestige)*10000+(s->t[t].count<85?0:1000)+t;
-  links[nl++]=(RMLink){i,t,role,q,-1,0,cost};}if(s->fault){free(links);return 0;}}
- int accepted=0;for(int iteration=0;iteration<=nl;iteration++){
-  int pb=1+nc,ub=pb+RM_TEAMS*RM_POS,tb=ub+RM_TEAMS*RM_POS;RMFlow f={tb+RM_TEAMS+1,0,2*(nl+nc+RM_TEAMS*(1+2*RM_POS)+1),0,0};f.head=malloc(f.n*sizeof(int));f.e=malloc(f.maxe*sizeof(*f.e));if(!f.head||!f.e){free(f.head);free(f.e);s->fault=1;break;}for(int i=0;i<f.n;i++)f.head[i]=-1;int z=f.n-1;
+  links[nl++]=(RMLink){i,t,role,q,-1,0,cost};}if(s->fault){free(links);return 0;}}}
+ if(!nl){free(links);return 0;}
+ int accepted=0;int *initial_caps=NULL;
+ RM_WORK("BUILD_MATCH_GRAPH",phase,-1,-1,0,nl);
+  int pb=1+nc,ub=pb+RM_TEAMS*RM_POS,tb=ub+RM_TEAMS*RM_POS;RMFlow f={tb+RM_TEAMS+1,0,2*(nl+nc+RM_TEAMS*(1+2*RM_POS)+1),0,0};f.head=malloc(f.n*sizeof(int));f.e=malloc(f.maxe*sizeof(*f.e));if(!f.head||!f.e){free(f.head);free(f.e);free(links);s->fault=1;return 0;}for(int i=0;i<f.n;i++)f.head[i]=-1;int z=f.n-1;
   for(int i=0;i<nc;i++)rm_flow_add(&f,0,1+i,1,0);
   for(int t=0;t<RM_TEAMS;t++){
    rm_flow_add(&f,tb+t,z,rm_max(0,(rm_floor(phase)?85:90)-s->t[t].count),0);
@@ -293,10 +374,20 @@ static int rm_match(RMState*s,int*candidates,int nc,int phase){
    }
   }
   for(int l=0;l<nl;l++){RMLink*x=&links[l];RMPlayer*p=&s->p[candidates[x->p]];int target=p->pool&&p->hs&&!rm_flex(phase)?pb+x->d*RM_POS+p->pos:ub+x->d*RM_POS+rm_unit(p->pos);x->edge=x->blocked?-1:rm_flow_add(&f,1+x->p,target,1,x->cost);}
-  int flow=rm_flow_solve(&f,0,z);if(flow<0){s->fault=1;free(f.head);free(f.e);break;}
+ /* Trial moves are completely undone before a retry. Keep the immutable
+    graph and its insertion order. Retiring an edge zeros both directions in
+    the next residual graph, equivalent to omitting it at construction. */
+ initial_caps=malloc((size_t)f.ne*sizeof(*initial_caps));
+ if(!initial_caps){s->fault=1;goto match_done;}
+ for(int e=0;e<f.ne;e++)initial_caps[e]=f.e[e].cap;
+ for(int iteration=0;iteration<=nl;iteration++){
+  for(int e=0;e<f.ne;e++)f.e[e].cap=initial_caps[e];
+  RM_WORK("MATCH_FLOW",phase,-1,-1,iteration,nl);
+  if(rm_flow_solve(&f,0,z)<0){s->fault=1;break;}
+  RM_WORK("CHECK_MATCH",phase,-1,-1,iteration,nl);
   int picked[RM_ACTIONS],np=0,oldsrc[RM_ACTIONS];
-  for(int l=0;l<nl;l++)if(links[l].edge>=0&&!f.e[links[l].edge].cap){if(np==RM_ACTIONS){s->fault=1;break;}picked[np++]=l;}
-  free(f.head);free(f.e);if(s->fault)break;
+  for(int l=0;l<nl;l++)if(!links[l].blocked && links[l].edge>=0 && !f.e[links[l].edge].cap){if(np==RM_ACTIONS){s->fault=1;break;}picked[np++]=l;}
+  if(s->fault)break;
   for(int j=0;j<np;j++){RMLink*x=&links[picked[j]];int p=candidates[x->p];oldsrc[j]=s->p[p].team;if(oldsrc[j]>=0)rm_unlink(s,p,oldsrc[j]);rm_link(s,p,x->d);s->t[x->d].reserved+=x->quote;}
   int bad=-1;for(int j=0;j<np;j++){RMLink*x=&links[picked[j]];int p=candidates[x->p];RMPlayer*q=&s->p[p];RMTeam*t=&s->t[x->d];int valid=t->reserved<=t->budget&&rm_promises(s,x->d);
    if(phase==RM_MINIMUM_FILL||phase==RM_ACADEMY_MINIMUM)valid=valid&&rm_count(s,x->d,q->pos,1)<=rm_cfg(s,x->d,q->pos,3);
@@ -305,54 +396,25 @@ static int rm_match(RMState*s,int*candidates,int nc,int phase){
   }
   if(bad<0){if(s->na+np>RM_ACTIONS){s->fault=1;bad=0;}else{for(int j=0;j<np;j++){RMLink*x=&links[picked[j]];int p=candidates[x->p];s->a[s->na++]=(RMAction){p,oldsrc[j],x->d,phase,x->role,x->quote};s->p[p].moved=1;}accepted=np;break;}}
   for(int j=np-1;j>=0;j--){RMLink*x=&links[picked[j]];int p=candidates[x->p];rm_unlink(s,p,x->d);if(oldsrc[j]>=0)rm_link(s,p,oldsrc[j]);s->t[x->d].reserved-=x->quote;}
-  if(s->fault)break;links[picked[bad]].blocked=1;
+  if(s->fault)break;
+  RMLink *blocked=&links[picked[bad]];
+  blocked->blocked=1;initial_caps[blocked->edge]=0;
  }
- free(links);return accepted;
+match_done:
+ free(initial_caps);free(f.head);free(f.e);free(links);return accepted;
 }
-static void rm_source_phase(RMState*s,int phase){memset(s->attempted,0,sizeof(s->attempted));for(int wave=0;wave<RM_PLAYERS&&!s->fault;wave++){int c[RM_ACTIONS],n=0;
+static void rm_source_phase(RMState*s,int phase){RM_WORK("SOURCE_QUEUE",phase,-1,-1,0,s->nq);memset(s->attempted,0,sizeof(s->attempted));for(int wave=0;wave<RM_PLAYERS&&!s->fault;wave++){int c[RM_ACTIONS],n=0;
+ RM_WORK("SOURCE_QUEUE",phase,-1,-1,wave,s->nq);
  for(int k=0;k<s->nq;k++){int p=s->queue[k];RMPlayer*q=&s->p[p];int t=q->original;if(q->moved||s->attempted[p]||s->t[t].count<=(phase==RM_CAPACITY?90:85))continue;if(phase==RM_SPECIALISTS&&((q->pos!=19&&q->pos!=20)||rm_count(s,t,q->pos,0)<=s->t[t].config[q->pos].ideal))continue;if(!rm_source_safe(s,p))continue;
   if(n==RM_ACTIONS){s->fault=1;break;}c[n++]=p;s->attempted[p]=1;rm_unlink(s,p,t);
  }
  for(int j=n-1;j>=0;j--)rm_link(s,c[j],s->p[c[j]].original);if(!n)break;rm_match(s,c,n,phase);
  }}
-/* Bounded augmenting search in the detached plan only. Rehome existing
-   pending capacity arrivals without changing their releasing team's choice.
-   Every displaced player needs an equal/better complete role and native gate.
-   A failed search restores the complete modeled state; no live rollback. */
-static int rm_capacity_home(RMState*s,int p,int action,int maxrole,int depth,unsigned char*path){
- RMState*saved=malloc(sizeof(*saved));if(!saved){s->fault=1;return 0;}memcpy(saved,s,sizeof(*s));
- int best=-1,br=0,bq=0;int64_t bc=INT64_MAX;
- for(int t=0;t<RM_TEAMS&&!s->fault;t++){int r,q;if(rm_edge(s,p,t,RM_CAPACITY,&r,&q)&&r<=maxrole){
-  int64_t cost=r*1000000+(10-s->t[t].prestige)*10000+(s->t[t].count<85?0:1000)+t;
-  if(cost<bc){best=t;br=r;bq=q;bc=cost;}}}
- if(s->fault){free(saved);return 0;}
- if(best>=0){int src=s->p[p].team;if(src>=0)rm_unlink(s,p,src);rm_link(s,p,best);s->p[p].moved=1;s->t[best].reserved+=bq;
-  if(action<0){if(s->na==RM_ACTIONS){s->fault=1;free(saved);return 0;}action=s->na++;}
-  s->a[action]=(RMAction){p,s->p[p].original,best,RM_CAPACITY,br,bq};free(saved);return 1;}
- memcpy(s,saved,sizeof(*s));
- if(!depth){free(saved);return 0;}
- int count=s->na;
- for(int a=s->committed;a<count&&!s->fault;a++){
-  RMAction old=s->a[a];int x=old.player,dst=old.dst;
-  if(path[a]||a==action||old.phase!=RM_CAPACITY||dst<0||dst==s->p[p].original||
-    (s->t[dst].count<90&&rm_unit(s->p[x].pos)!=rm_unit(s->p[p].pos)))continue;
-  path[a]=1;rm_unlink(s,x,dst);rm_link(s,x,old.src);s->p[x].moved=0;s->t[dst].reserved-=old.quote;s->a[a].dst=-1;
-  int role,quote;
-  if(rm_edge(s,p,dst,RM_CAPACITY,&role,&quote)&&role<=maxrole){
-   int at=action,src=s->p[p].team;
-   if(at<0){if(s->na==RM_ACTIONS){s->fault=1;break;}at=s->na++;}
-   if(src>=0)rm_unlink(s,p,src);rm_link(s,p,dst);s->p[p].moved=1;s->t[dst].reserved+=quote;
-   s->a[at]=(RMAction){p,s->p[p].original,dst,RM_CAPACITY,role,quote};
-   if(rm_capacity_home(s,x,a,old.role,depth-1,path)){path[a]=0;free(saved);return 1;}
-  }
-  path[a]=0;if(!s->fault)memcpy(s,saved,sizeof(*s));
- }
- free(saved);return 0;
-}
+#include "capacity_search.h"
 static int rm_repair_capacity(RMState*s){
  for(int k=0;k<s->nq&&!s->fault;k++){int p=s->queue[k],src=s->p[p].original;
   if(s->p[p].moved||s->t[src].count<=90||!rm_source_safe(s,p))continue;
-  unsigned char path[RM_ACTIONS]={0};rm_capacity_home(s,p,-1,RM_SUCCESSION,3,path);
+  rm_capacity_candidate(s,p);
  }
  return !s->fault;
 }
@@ -362,7 +424,7 @@ static int rm_final_cuts(RMState*s){
  if(!rm_repair_capacity(s))return 0;
  for(int k=0;k<s->nq&&!s->fault;k++){int p=s->queue[k];RMPlayer*q=&s->p[p];int src=q->original;
   if(src<0||!rm_open(s,src)||s->t[src].count<=90||q->held||q->moved||q->arrival||q->user||q->injured||!rm_source_safe(s,p))continue;
-  unsigned char path[RM_ACTIONS]={0};if(rm_capacity_home(s,p,-1,RM_SUCCESSION,3,path))continue;
+  if(rm_capacity_candidate(s,p))continue;
   if(s->fault)return 0;
   if(s->na==RM_ACTIONS){s->fault=1;return 0;}
   /* All destinations were checked before this no-home fallback; retained
@@ -373,9 +435,16 @@ static int rm_final_cuts(RMState*s){
  return !s->fault;
 }
 #include "specialist_rooms.h"
+static int rm_begin_quotes(RMState *s) {
+ size_t size=(size_t)s->n*RM_TEAMS;
+ s->quotes=malloc(size*sizeof(*s->quotes));
+ if(!s->quotes)return 0;
+ for(size_t i=0;i<size;i++)s->quotes[i]=INT_MIN;
+ return 1;
+}
 /* Rebuild only uncommitted work with a fresh native quote cache. Completed
    moves remain fixed, including their promises, reservations and protections. */
-static int rm_plan_remaining(RMState*s){s->quotes=malloc((size_t)s->n*RM_TEAMS*sizeof(int));if(!s->quotes)return 0;for(int i=0;i<s->n*RM_TEAMS;i++)s->quotes[i]=INT_MIN;
+static int rm_plan_remaining(RMState*s){if(!rm_begin_quotes(s))return 0;
  rm_repair_specialist_rooms(s);
  rm_source_phase(s,RM_CAPACITY);rm_repair_capacity(s);rm_repair_specialist_rooms(s);rm_source_phase(s,RM_SPECIALISTS);
  const int phases[]={RM_ACADEMY_FLOOR,RM_ACADEMY_MINIMUM,RM_ACADEMY_SPECIALISTS,RM_FLOOR,RM_MINIMUM_FILL,RM_FILL_SPECIALISTS,RM_ACADEMY_FLEX_FLOOR,RM_FLEX_FLOOR};
@@ -388,7 +457,7 @@ static int rm_plan_remaining(RMState*s){s->quotes=malloc((size_t)s->n*RM_TEAMS*s
  if(!s->fault)rm_final_cuts(s);
  free(s->quotes);s->quotes=0;return !s->fault;
 }
-static int rm_plan(RMState*s){rm_select_user_fallback(s);rm_protect(s);return rm_plan_remaining(s);}
+static int rm_plan(RMState*s){RM_WORK("SOURCE_PROTECTION",-1,-1,-1,0,s->n);rm_select_user_fallback(s);rm_protect(s);return rm_plan_remaining(s);}
 /* This changes detached bookkeeping only. No native ownership, NIL or player
    state is rolled back. Source order/ranks and user eligibility stay frozen. */
 static int rm_rewind_pending(RMState*s){
@@ -404,4 +473,57 @@ static int rm_rewind_pending(RMState*s){
  s->na=s->committed;return !s->fault;
 }
 static int rm_replan_remaining(RMState*s){return rm_rewind_pending(s)&&rm_plan_remaining(s);}
+
+/* An unsigned academy depth signing can lose eligibility after an earlier
+   arrival. Try an unsigned recruit at the same position using the original
+   reservation. The trial uses the same roster, promise and native quote
+   checks as the initial plan. Only the unexecuted action may change.
+   Return 0 for a full replan, 1 for a replacement, and -1 for a fault. */
+static int rm_replace_academy_depth(RMState *s) {
+ if(s->fault || s->quotes || s->committed<0 || s->committed>=s->na)return -1;
+ RMAction old=s->a[s->committed];
+ if(old.phase!=RM_ACADEMY_FLOOR || old.src!=-1 || old.role!=RM_HS_DEPTH)return 0;
+ if(old.player<0 || old.player>=s->n || old.dst<0 || old.dst>=RM_TEAMS || old.quote<0)return -1;
+ RMPlayer *original=&s->p[old.player];
+ RMTeam *team=&s->t[old.dst];
+ if(!team->academy || !original->pool || original->hs!=1)return 0;
+ if(!original->moved || original->original!=-1 || original->team!=old.dst || team->reserved<old.quote)return -1;
+
+ RMState *trial=malloc(sizeof(*trial));
+ if(!trial)return 0;
+ memcpy(trial,s,sizeof(*trial));
+ if(!rm_begin_quotes(trial)){free(trial);return 0;}
+ int best=-1,best_quote=0;
+ if(rm_unlink(trial,old.player,old.dst)){
+  trial->p[old.player].moved=0;
+  trial->t[old.dst].reserved-=old.quote;
+  for(int p=0;p<trial->n && !trial->fault;p++){
+   RMPlayer *candidate=&trial->p[p];
+   if(p==old.player || candidate->moved || candidate->held || !candidate->pool ||
+      candidate->hs!=1 || candidate->original!=-1 || candidate->team!=-1 || candidate->pos!=original->pos)continue;
+   int role,quote;
+   if(!rm_edge(trial,p,old.dst,old.phase,&role,&quote) || role!=RM_HS_DEPTH || quote>old.quote)continue;
+   /* At a single school and position the usual depth order is lower NIL,
+      then higher OVR and development. Player ID gives equal bids a stable order. */
+   if(best<0 || quote<best_quote || (quote==best_quote && rm_better(trial,p,best))){
+    best=p;
+    best_quote=quote;
+   }
+  }
+ }
+ free(trial->quotes);
+ trial->quotes=NULL;
+ int result=0;
+ if(trial->fault)result=-1;
+ else if(best>=0){
+  rm_link(trial,best,old.dst);
+  trial->p[best].moved=1;
+  trial->t[old.dst].reserved+=best_quote;
+  trial->a[trial->committed]=(RMAction){best,old.src,old.dst,old.phase,old.role,best_quote};
+  memcpy(s,trial,sizeof(*s));
+  result=1;
+ }
+ free(trial);
+ return result;
+}
 #endif
